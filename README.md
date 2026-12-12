@@ -25,7 +25,9 @@ On a rented GPU machine, run the same commands there and forward the port: `ssh 
 
 **Runs** lists every run in `runs/` with its status, progress, speed and time left, and updates live. A run is shown as stalled when its heartbeat stops and as crashed when its process is gone. **New run** starts the trainer from the browser; a run page can stop it, which saves a final checkpoint.
 
-**A run's page** has charts grouped into game results, learning health, exploration and performance, each with a one-line explanation of what healthy looks like. Other tabs hold the latest values as a table, the checkpoints, the configuration, the trainer's output and an event log.
+**A run's page** has charts grouped into game results, what the agents do, the builds they choose, learning health, exploration and performance, each with a one-line explanation. Other tabs hold the latest values as a table, the checkpoints, your notes, the configuration, the trainer's output and an event log. A stopped run can be resumed from its latest checkpoint or deleted (moved to `runs/.trash`).
+
+**Progress** (a tab on each run) shows how strong each checkpoint is. Every new checkpoint is evaluated in the background: it plays fixed-seed arenas against earlier checkpoints, a scripted hunter and a scripted farmer, and the rankings become an OpenSkill rating. The tab charts the rating, score per minute, how often the checkpoint out-scored both bots, and kills and deaths, and each checkpoint has a saved game you can watch. Turn automatic evaluation off on the Runs page, or run it by hand with `python python/evaluate.py --run runs/<run>`.
 
 **Compare** overlays up to eight runs on the same charts.
 
@@ -38,6 +40,8 @@ On a rented GPU machine, run the same commands there and forward the port: `ssh 
 | Scripted bots only | The built-in farmer and hunter bots |
 | Replay a recording | A `.rpl` file written by `python/record.py` |
 
+Every watched game has a timeline: drag it to rewind or jump ahead, and **Save** stores the game as a recording. Choose a second policy under **Versus** to split the agents between two checkpoints and compare them in the same arena.
+
 Following an agent shows its field of view, the entities in its observation, its aim probabilities as a ring around the tank, its move and fire probabilities, and the critic's value estimate. The viewer has its own visual style; for the classic client see `bridge/README.md`.
 
 ## Training
@@ -46,7 +50,7 @@ Following an agent shows its field of view, the entities in its observation, its
 PYTHONPATH=python .venv/bin/python python/train_ppo.py --preset farm --total-steps 30000000 --name my-run
 ```
 
-Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`). The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`.
+Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`, `eval/`, `notes.md`). Continue a run with `--resume runs/<run> --total-steps <new total>`; the weights and step count carry over, the optimizer starts fresh. The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`.
 
 ## Other commands
 
@@ -74,6 +78,8 @@ PYTHONPATH=python python python/record.py --policy runs/<run>/policy.pt --out bu
 | `python/train_ppo.py` | Single-file PPO with action masks; logs to the monitor |
 | `python/diepsim/policy.py` | The current policy network and checkpoint loader |
 | `python/diepsim/runlog.py` | Run logging read by the monitor |
+| `python/diepsim/match.py` | Matches between several policies and scripted bots |
+| `python/evaluate.py` | Checkpoint evaluation and ratings (`<run>/eval/`) |
 | `python/diepsim/rawobs.py` | Observations built from raw state tables (used by the bridge) |
 | `app/` | Web app: `server.py` (API), `runs.py` (run store), `game.py` (live game sessions), `static/` (front end) |
 | `bridge/` | diepcustom plugin, installer and instructions |

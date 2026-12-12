@@ -2,6 +2,7 @@
 import csv
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -33,6 +34,8 @@ class RunStore:
         self.dir = os.path.abspath(runs_dir)
         os.makedirs(self.dir, exist_ok=True)
         self.procs = {}
+        self.eval_proc = None
+        self._eval_tried = {}
 
     def path(self, run_id, *more):
         if not run_id or "/" in run_id or "\\" in run_id or run_id.startswith("."):
@@ -90,7 +93,101 @@ class RunStore:
         out["run"] = _read_json(os.path.join(d, "run.json"), {})
         out["checkpoints"] = self.checkpoints(run_id)
         out["events"] = self._jsonl(os.path.join(d, "events.jsonl"))[-200:]
+        try:
+            with open(os.path.join(d, "notes.md")) as f:
+                out["notes"] = f.read()
+        except OSError:
+            out["notes"] = ""
         return out
+
+    # ---- notes, delete, resume ----
+    def set_notes(self, run_id, text):
+        with open(self.path(run_id, "notes.md"), "w") as f:
+            f.write(text[:20000])
+
+    def delete(self, run_id):
+        """Moves the run to runs/.trash (nothing is erased). Refuses while it is running."""
+        if self.status(run_id).get("state") == "running":
+            return False
+        trash = os.path.join(self.dir, ".trash")
+        os.makedirs(trash, exist_ok=True)
+        shutil.move(self.path(run_id), os.path.join(trash, f"{run_id}-{int(time.time())}"))
+        return True
+
+    def resume(self, run_id, total_steps):
+        st = self.status(run_id)
+        if st.get("state") == "running" or not os.path.exists(self.path(run_id, "policy.pt")):
+            return False
+        cfg = (_read_json(self.path(run_id, "run.json"), {}) or {}).get("config", {})
+        cmd = [sys.executable, os.path.join(ROOT, "python", "train_ppo.py"), "--resume", self.path(run_id),
+               "--preset", cfg.get("preset", "farm"), "--total-steps", str(int(total_steps))]
+        for flag, key in (("--n-envs", "n_envs"), ("--threads", "threads"), ("--device", "device"),
+                          ("--ckpt-every", "ckpt_every"), ("--horizon", "horizon"), ("--lr", "lr")):
+            if cfg.get(key) is not None:
+                cmd += [flag, str(cfg[key])]
+        self._spawn(run_id, cmd, "launch.log")
+        return True
+
+    def _spawn(self, key, cmd, logname):
+        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "python") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+                   PYTHONUNBUFFERED="1")
+        log = open(os.path.join(self.dir, key, logname), "a")
+        p = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.procs[key] = p
+        return p
+
+    # ---- evaluation ----
+    def eval_info(self, run_id):
+        d = self.path(run_id, "eval")
+        st = _read_json(os.path.join(d, "status.json"), {}) or {}
+        if st.get("state") == "running" and not _pid_alive(st.get("pid")):
+            st["state"] = "failed"
+            st.setdefault("error", "the evaluator stopped unexpectedly")
+        summary = _read_json(os.path.join(d, "summary.json"), {}) or {}
+        return dict(status=st, summary=summary, pending=len(self._unevaluated(run_id)))
+
+    def _unevaluated(self, run_id):
+        import evaluate
+        d = self.path(run_id)
+        done = {c["step"] for c in (_read_json(os.path.join(d, "eval", "summary.json"), {}) or {}).get("checkpoints", [])}
+        return [s for s, _ in evaluate.list_checkpoints(d) if s not in done]
+
+    def eval_running(self):
+        return self.eval_proc is not None and self.eval_proc.poll() is None
+
+    def launch_eval(self, run_id, redo=False):
+        if self.eval_running():
+            return False
+        os.makedirs(self.path(run_id, "eval"), exist_ok=True)
+        cmd = [sys.executable, os.path.join(ROOT, "python", "evaluate.py"), "--run", self.path(run_id)]
+        if redo:
+            cmd.append("--redo")
+        self.eval_proc = self._spawn(run_id, cmd, os.path.join("eval", "log.txt"))
+        return True
+
+    def settings(self, update=None):
+        p = os.path.join(self.dir, ".settings.json")
+        s = dict(auto_eval=True)
+        s.update(_read_json(p, {}) or {})
+        if update:
+            s.update({k: v for k, v in update.items() if k in ("auto_eval",)})
+            with open(p, "w") as f:
+                json.dump(s, f)
+        return s
+
+    def auto_eval_tick(self):
+        """Called periodically: evaluates new checkpoints, one run at a time."""
+        if not self.settings()["auto_eval"] or self.eval_running():
+            return
+        for r in self.list():
+            try:
+                todo = tuple(self._unevaluated(r["id"]))
+            except Exception:
+                continue
+            if todo and self._eval_tried.get(r["id"]) != todo:
+                self._eval_tried[r["id"]] = todo   # do not retry the same set if it fails
+                self.launch_eval(r["id"])
+                return
 
     def checkpoints(self, run_id):
         d = self.path(run_id)
@@ -185,11 +282,7 @@ class RunStore:
         if device:
             cmd += ["--device", device]
         cmd += list(extra_args or [])
-        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "python") + os.pathsep + os.environ.get("PYTHONPATH", ""),
-                   PYTHONUNBUFFERED="1")
-        log = open(os.path.join(out, "launch.log"), "w")
-        self.procs[run_id] = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
-                                              start_new_session=True)
+        self._spawn(run_id, cmd, "launch.log")
         return run_id
 
     def stop(self, run_id):

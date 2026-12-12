@@ -54,15 +54,15 @@ class _Tee:
 
 
 class RunLogger:
-    def __init__(self, out_dir, config, total_steps, name=None, extra=None):
+    def __init__(self, out_dir, config, total_steps, name=None, extra=None, start_step=0):
         self.dir = out_dir
         os.makedirs(os.path.join(out_dir, "checkpoints"), exist_ok=True)
         self.total_steps = int(total_steps)
         self.t0 = time.time()
         self.state = "running"
-        self.steps = 0
+        self.steps = int(start_step)
         self.last = {}
-        self._speed = (self.t0, 0, 0.0)
+        self._speed = (self.t0, int(start_step), 0.0)
         self._out = open(os.path.join(out_dir, "stdout.log"), "a")
         sys.stdout = _Tee(sys.stdout, self._out)
         sys.stderr = _Tee(sys.stderr, self._out)
@@ -73,9 +73,17 @@ class RunLogger:
                    git=_git_commit(os.path.dirname(os.path.abspath(__file__))), python=sys.version.split()[0],
                    total_steps=self.total_steps)
         run.update(extra or {})
+        try:  # a resumed run keeps its original name and creation time
+            with open(os.path.join(out_dir, "run.json")) as f:
+                old = json.load(f)
+            run["created"] = old.get("created", run["created"])
+            if name is None:
+                run["name"] = old.get("name", run["name"])
+        except (OSError, ValueError):
+            pass
         _write_json(os.path.join(out_dir, "run.json"), run)
         self._status()
-        self.event("start", "run started")
+        self.event("start", "run resumed" if start_step else "run started")
         atexit.register(self._atexit)
         self._old_hook = sys.excepthook
         sys.excepthook = self._excepthook
