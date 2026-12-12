@@ -7,3 +7,5 @@ __pycache__/
 runs_farm.log
 node_modules/
 vendor/
+.claude/
+replays/
