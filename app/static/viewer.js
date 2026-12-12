@@ -12,7 +12,7 @@ export async function watchPage(main, q) {
   const NPL = meta.pl_cols.length;
 
   // ---- state ----
-  let ws, info = null, frame = null, frameAt = 0, cols = {}, NC = 17;
+  let ws, info = null, frame = null, prev = null, frameAt = 0, frameGap = 40, cols = {}, NC = 17;
   let follow = 0, overview = false, zoomMul = 1, pan = { x: 0, y: 0 }, cam = { x: 0, y: 0, s: 0.2 };
   let speed = 1, paused = false, showObs = true, insight = null, ended = false;
   const keys = new Set(); let mouse = { x: 0, y: 0, l: false, r: false }, lastInput = "";
@@ -59,7 +59,7 @@ export async function watchPage(main, q) {
     h("div", {}, h("h3", {}, "Followed tank"), pPlayer), h("div", {}, h("h3", {}, "What the policy is thinking"), pInsight),
     h("div", {}, h("h3", {}, "Leaderboard"), pBoard),
     h("div", { class: "small muted" }, h("h3", { style: { color: "var(--text)" } }, "Classic client"), pBridge),
-    h("div", { class: "keys" }, h("h3", {}, "Keys"), h("kbd", {}, "Tab"), " next tank · ", h("kbd", {}, "O"), " whole map · ", h("kbd", {}, "Space"), " pause · ", h("kbd", {}, "."), " step · ", h("kbd", {}, "["), h("kbd", {}, "]"), " speed · scroll to zoom · drag to pan",
+    h("div", { class: "keys" }, h("h3", {}, "Keys"), h("kbd", {}, "Tab"), " next tank · ", h("kbd", {}, "O"), " whole map · ", h("kbd", {}, "Space"), " pause · ", h("kbd", {}, "."), " step · ", h("kbd", {}, "["), h("kbd", {}, "]"), " speed · scroll to zoom · drag to pan. At normal zoom the view is exactly what the game client would show for that tank.",
       h("br"), "Playing: ", h("kbd", {}, "WASD"), " move · mouse aim · click fire · right-click repel/zoom · ", h("kbd", {}, "1"), "–", h("kbd", {}, "8"), " spend stat points"));
   main.append(h("div", { class: "watch" }, stage, side));
 
@@ -88,9 +88,12 @@ export async function watchPage(main, q) {
       ws.onopen = res; ws.onerror = rej;
       ws.onclose = () => { if (info && !ended) hud.textContent = "Disconnected from the server."; };
       ws.onmessage = ev => {
-        if (typeof ev.data !== "string") { const f = new Float32Array(ev.data); frame = { h: f.subarray(0, HDR), e: f.subarray(HDR, HDR + f[1] * f[10]), p: f.subarray(HDR + f[1] * f[10]), n: f[1], np: f[2] }; frameAt = performance.now(); return; }
+        if (typeof ev.data !== "string") { const f = new Float32Array(ev.data), nf = { h: f.subarray(0, HDR), e: f.subarray(HDR, HDR + f[1] * f[10]), p: f.subarray(HDR + f[1] * f[10]), n: f[1], np: f[2], idx: new Map() };
+          for (let i = 0; i < nf.n; i++) nf.idx.set(nf.e[i * f[10] + 0], i * f[10]);
+          const now = performance.now(); if (frame && now - frameAt < 400) frameGap = frameGap * 0.8 + (now - frameAt) * 0.2;
+          prev = frame; frame = nf; frameAt = now; return; }
         const m = JSON.parse(ev.data);
-        if (m.type === "start") { info = m; ended = false; insight = null; cols = Object.fromEntries(m.cols.map((c, i) => [c, i])); NC = m.cols.length; follow = Math.max(0, m.human); overview = false; zoomMul = 1; pan = { x: 0, y: 0 }; bOver.classList.remove("on"); send({ type: "follow", player: follow }); canvas.focus(); }
+        if (m.type === "start") { info = m; frame = prev = null; ended = false; insight = null; cols = Object.fromEntries(m.cols.map((c, i) => [c, i])); NC = m.cols.length; follow = Math.max(0, m.human); overview = false; zoomMul = 1; pan = { x: 0, y: 0 }; bOver.classList.remove("on"); send({ type: "follow", player: follow }); canvas.focus(); }
         else if (m.type === "insight") { insight = m; if (frame) { const te = frame.p[m.player * NPL + P.ent]; for (let i = 0; i < frame.n; i++) if (frame.e[i * NC + cols.id] === te) { m.x0 = frame.e[i * NC + cols.x]; m.y0 = frame.e[i * NC + cols.y]; } } }
         else if (m.type === "end") { ended = true; }
         else if (m.type === "error") hud.textContent = "Error: " + m.message;
@@ -160,18 +163,29 @@ export async function watchPage(main, q) {
     g.fillStyle = colors.out; g.fillRect(0, 0, W, H);
     if (!frame || !info) return;
     const half = frame.h[3], p = frame.p, e = frame.e;
-    const alpha = paused || ended ? 0 : Math.min(1, (performance.now() - frameAt) / (40 / speed));
+    // Draw one frame behind and blend between the last two server frames, as the game client does.
+    const alpha = paused || ended ? 1 : Math.min(1, (performance.now() - frameAt) / Math.max(frameGap, 8));
+    const pe = prev && prev.np === frame.np && prev.h[0] <= frame.h[0] ? prev : null;
+    const lerp = (a, b) => a + (b - a) * alpha;
+    const PX = o => { const j = pe ? pe.idx.get(e[o + cols.id]) : undefined, x = e[o + cols.x], y = e[o + cols.y];
+      if (j === undefined || Math.abs(x - pe.e[j + cols.x]) + Math.abs(y - pe.e[j + cols.y]) > 500) return [x, y];
+      return [lerp(pe.e[j + cols.x], x), lerp(pe.e[j + cols.y], y)]; };
     const fo = follow * NPL, alive = p[fo + P.ent] >= 0;
+    const camJump = pe && Math.abs(pe.p[fo + P.cam_x] - p[fo + P.cam_x]) + Math.abs(pe.p[fo + P.cam_y] - p[fo + P.cam_y]) > 500;
+    const fcx = pe && !camJump ? lerp(pe.p[fo + P.cam_x], p[fo + P.cam_x]) : p[fo + P.cam_x], fcy = pe && !camJump ? lerp(pe.p[fo + P.cam_y], p[fo + P.cam_y]) : p[fo + P.cam_y];
+    const fov = Math.max(p[fo + P.fov], 0.05);
     // camera
-    let fovHW = 1280 / Math.max(p[fo + P.fov], 0.05), fovHH = 720 / Math.max(p[fo + P.fov], 0.05);
+    // The game client shows 1920/fov by 1080/fov units on a 16:9 window; the server (and the agent's
+    // observation) covers a larger box of 2560/fov by 1440/fov.
+    const fovHW = 1280 / fov, fovHH = 720 / fov, scrHW = 960 / fov, scrHH = 540 / fov;
     if (overview) { cam.x = pan.x; cam.y = pan.y; cam.s = Math.min(W, H) / (half * 2 + 600) * zoomMul; }
-    else { cam.x = p[fo + P.cam_x] + pan.x; cam.y = p[fo + P.cam_y] + pan.y; cam.s = Math.min(W / (fovHW * 2), H / (fovHH * 2)) * 0.96 * zoomMul; }
+    else { cam.x = fcx + pan.x; cam.y = fcy + pan.y; cam.s = fov * Math.max(W / 1920, H / 1080) * zoomMul; }
     const s = cam.s, SX = x => (x - cam.x) * s + W / 2, SY = y => (y - cam.y) * s + H / 2;
     const vw = W / 2 / s, vh = H / 2 / s;
-    if (overview && zoomMul <= 1.01) send2({ type: "view", all: true }); else send2({ type: "view", x: cam.x, y: cam.y, hw: vw + 300, hh: vh + 300 });
+    if (overview && zoomMul <= 1.01) send2({ type: "view", all: true }); else send2({ type: "view", x: cam.x, y: cam.y, hw: Math.max(vw, fovHW) + 300, hh: Math.max(vh, fovHH) + 300 });
     // arena
     g.fillStyle = colors.bg; g.fillRect(SX(-half), SY(-half), half * 2 * s, half * 2 * s);
-    const step = s > 0.12 ? 100 : s > 0.03 ? 500 : 2500;
+    const step = s > 0.2 ? 50 : s > 0.07 ? 200 : s > 0.02 ? 1000 : 5000;
     g.strokeStyle = colors.grid; g.lineWidth = 1; g.beginPath();
     for (let x = Math.max(-half, Math.ceil((cam.x - vw) / step) * step); x <= Math.min(half, cam.x + vw); x += step) { g.moveTo(Math.round(SX(x)) + .5, Math.max(0, SY(-half))); g.lineTo(Math.round(SX(x)) + .5, Math.min(H, SY(half))); }
     for (let y = Math.max(-half, Math.ceil((cam.y - vh) / step) * step); y <= Math.min(half, cam.y + vh); y += step) { g.moveTo(Math.max(0, SX(-half)), Math.round(SY(y)) + .5); g.lineTo(Math.min(W, SX(half)), Math.round(SY(y)) + .5); }
@@ -182,14 +196,16 @@ export async function watchPage(main, q) {
     const order = [KIND.SHAPE, KIND.TRAP, KIND.DRONE, KIND.BULLET, KIND.TANK];
     for (const kind of order) for (let i = 0; i < frame.n; i++) {
       const o = i * NC; if (e[o + cols.kind] !== kind) continue;
-      const x = SX(e[o + cols.x] + e[o + cols.vx] * alpha), y = SY(e[o + cols.y] + e[o + cols.vy] * alpha), r = Math.max(e[o + cols.size] * s, kind === KIND.TANK ? 4 : 0.8);
+      const [wx, wy] = PX(o), x = SX(wx), y = SY(wy), r = Math.max(e[o + cols.size] * s, kind === KIND.TANK ? 4 : 0.8);
       if (x < -r - 60 || x > W + r + 60 || y < -r - 60 || y > H + r + 60) continue;
-      const df = e[o + cols.death_frame], pl = e[o + cols.player], ang = e[o + cols.angle];
+      const df = e[o + cols.death_frame], pl = e[o + cols.player];
+      // your own barrel follows the mouse at once, as in the game client
+      const ang = kind === KIND.TANK && pl === info.human && !overview && df < 0 ? Math.atan2(mouse.y - y, mouse.x - x) : e[o + cols.angle];
       let a = df >= 0 ? Math.max(0, df / 5) * 0.8 : 1;
       g.lineWidth = lw; g.strokeStyle = colors.line; g.lineJoin = "round";
       if (kind === KIND.SHAPE) {
         const sh = e[o + cols.shape]; g.globalAlpha = a; g.fillStyle = e[o + cols.shiny] ? "#eaff6b" : shapeColor(sh);
-        poly(g, x, y, r * (sh === 0 ? 1.0 : 1.05), e[o + cols.sides], ang + (sh === 0 ? Math.PI / 4 : 0)); g.fill(); g.stroke();
+        poly(g, x, y, r * Math.SQRT2, e[o + cols.sides], ang); /* drawn by vertex radius = collision size x sqrt(2), as the game client does */ g.fill(); g.stroke();
       } else if (kind === KIND.TANK) {
         const po = pl * NPL, td = meta.tanks[p[po + P.tank]] || meta.tanks[0], sc = e[o + cols.size] / td.base_size, col = roleColor(pl);
         const op = e[o + cols.opacity]; a *= Math.max(op, 0.18);
@@ -211,7 +227,7 @@ export async function watchPage(main, q) {
           g.fillText(overview ? info.names[pl] : `${info.names[pl]} · ${td.name} ${p[po + P.level]}`, x, y - r - 9); }
       } else {
         g.globalAlpha = a; g.fillStyle = pl >= 0 ? roleColor(pl) : "#ccc";
-        if (kind === KIND.BULLET) { g.beginPath(); g.arc(x, y, r, 0, 7); } else if (kind === KIND.DRONE) poly(g, x, y, r * 1.25, 3, ang); else { g.beginPath(); for (let k = 0; k < 6; k++) { const aa = ang + k * Math.PI / 3, rr = k % 2 ? r * 0.55 : r * 1.25; k ? g.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr) : g.moveTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr); } g.closePath(); }
+        if (kind === KIND.BULLET) { g.beginPath(); g.arc(x, y, r, 0, 7); } else if (kind === KIND.DRONE) poly(g, x, y, r * Math.SQRT2, 3, ang); else { g.beginPath(); for (let k = 0; k < 6; k++) { const aa = ang + k * Math.PI / 3, rr = k % 2 ? r * 0.55 : r * 1.25; k ? g.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr) : g.moveTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr); } g.closePath(); }
         g.fill(); g.stroke();
       }
       const hp = e[o + cols.health], mh = e[o + cols.max_health];
@@ -222,12 +238,13 @@ export async function watchPage(main, q) {
     }
     g.globalAlpha = 1;
     // what the followed tank can see, and what its policy observed
-    if (!overview || zoomMul > 1.01) {
-      g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.setLineDash([8, 6]); g.strokeRect(SX(p[fo + P.cam_x] - fovHW), SY(p[fo + P.cam_y] - fovHH), fovHW * 2 * s, fovHH * 2 * s); g.setLineDash([]);
-    }
+    const box = (hw, hh, label, col) => { g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([8, 6]); g.strokeRect(SX(fcx - hw), SY(fcy - hh), hw * 2 * s, hh * 2 * s); g.setLineDash([]);
+      g.fillStyle = col; g.font = "11px -apple-system, sans-serif"; g.textAlign = "left"; g.fillText(label, SX(fcx - hw) + 6, SY(fcy - hh) + 14); };
+    if (overview || zoomMul < 0.99 || Math.abs(W / H - 16 / 9) > 0.02) box(scrHW, scrHH, "what a player's 16:9 screen shows", "rgba(255,255,255,.45)");
+    if (showObs && info.roles[follow] !== "bot" && info.roles[follow] !== "human") box(fovHW, fovHH, "what the agent observes (the area the server sends)", "rgba(77,163,255,.6)");
     if (alive && insight && insight.player === follow) {
       const te = p[fo + P.ent]; let tx = null, ty = null, tr = 50;
-      for (let i = 0; i < frame.n; i++) if (e[i * NC + cols.id] === te) { tx = e[i * NC + cols.x] + e[i * NC + cols.vx] * alpha; ty = e[i * NC + cols.y] + e[i * NC + cols.vy] * alpha; tr = e[i * NC + cols.size]; }
+      const to = frame.idx.get(te); if (to !== undefined) { [tx, ty] = PX(to); tr = e[to + cols.size]; }
       if (tx != null) {
         const aim = insight.probs[1], R0 = (tr + 26) * s, n = aim.length, mx = Math.max(...aim);
         g.fillStyle = "rgba(77,163,255,.55)";
@@ -242,7 +259,7 @@ export async function watchPage(main, q) {
     const mm = 150, mx0 = W - mm - 14, my0 = H - mm - 14, ms = mm / (half * 2);
     g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(mx0 - 4, my0 - 4, mm + 8, mm + 8); g.strokeStyle = "#3a4353"; g.strokeRect(mx0, my0, mm, mm);
     for (let i = 0; i < frame.np; i++) { const o = i * NPL; if (p[o + P.ent] < 0) continue; g.fillStyle = roleColor(i); const r = i === follow ? 4 : 2.5; g.beginPath(); g.arc(mx0 + (p[o + P.cam_x] + half) * ms, my0 + (p[o + P.cam_y] + half) * ms, r, 0, 7); g.fill(); if (i === follow) { g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke(); } }
-    g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 1; g.strokeRect(mx0 + Math.max(0, (cam.x - vw + half) * ms), my0 + Math.max(0, (cam.y - vh + half) * ms), Math.min(mm, vw * 2 * ms), Math.min(mm, vh * 2 * ms));
+    g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 1; { const x0 = Math.max(0, (cam.x - vw + half) * ms), y0 = Math.max(0, (cam.y - vh + half) * ms), x1 = Math.min(mm, (cam.x + vw + half) * ms), y1 = Math.min(mm, (cam.y + vh + half) * ms); if (x1 > x0 && y1 > y0) g.strokeRect(mx0 + x0, my0 + y0, x1 - x0, y1 - y0); }
     hud.textContent = `${info.mode === "replay" ? "Replay" : info.mode === "play" ? "You are playing" : info.mode === "bots" ? "Scripted bots" : info.policy || "Random actions"} · tick ${frame.h[0]} (${fmtNum(frame.h[0] / 25)} s) · ${frame.h[7]} entities · seed ${info.seed}${ended ? " · recording finished" : ""}`;
   }
   let lastView = "", lastViewAt = 0;
