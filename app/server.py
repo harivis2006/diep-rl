@@ -179,7 +179,8 @@ def bridge_act(state: BridgeState):
     except (KeyError, FileNotFoundError):
         raise HTTPException(404, "no such run or checkpoint")
     ents = np.asarray(state.ents, dtype=np.float32).reshape(-1, ds.ENT_F)
-    players = np.asarray(state.players, dtype=np.float32).reshape(-1, ds.PL_F)
+    rows = [list(r) + [0.0] * (ds.PL_F - len(r)) for r in state.players]  # the bridge sends the first 48 columns
+    players = np.asarray(rows, dtype=np.float32).reshape(-1, ds.PL_F)
     n = min(state.n_agents, len(players))
     obs = np.stack([rawobs.build_obs(ents, players, i, state.tick, state.half) for i in range(n)])
     masks = np.stack([rawobs.build_mask(players, i) for i in range(n)])

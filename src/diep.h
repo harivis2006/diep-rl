@@ -199,6 +199,12 @@ typedef struct {
     int ticks_fighting, ticks_farming;
     int bot_target, bot_timer, bot_strafe;
     int manual;                 /* inputs are set directly (human play); actions are ignored */
+    /* behaviour of the current life (for analytics) */
+    int near_ticks, fire_ticks, move_ticks, death_cause;
+    float gain_kills;
+    /* totals since the arena was reset (for evaluation matches) */
+    float total_gain;
+    int kills_total, deaths_total;
 } Player;
 
 /* ------------------------------------------------------------------ */
@@ -227,6 +233,14 @@ typedef struct {
     float n, sum_return, sum_len, sum_score, sum_kills, sum_level, sum_gain;
 } DiepLog;
 
+/* Behaviour totals over finished lives. cause: 0 survived to the arena reset,
+ * 1 rammed by a tank, 2 killed by a tank's projectile, 3 killed by a shape. */
+enum { CAUSE_NONE, CAUSE_TANK, CAUSE_PROJECTILE, CAUSE_SHAPE, N_CAUSES };
+typedef struct {
+    float n, dmg_dealt, dmg_taken, near_ticks, fire_ticks, move_ticks, life_ticks, gain_shapes, gain_kills;
+    float cause[N_CAUSES], stats[N_STATS], unspent, tank_hist[N_TANK_IDS];
+} DiepBeh;
+
 typedef struct {
     DiepConfig cfg;
     Rng rng;
@@ -240,6 +254,7 @@ typedef struct {
     Grid grid;
     int ai_hash_counter;
     DiepLog log, bot_log;
+    DiepBeh beh, bot_beh;
     /* agent buffers (owned by caller) */
     float *obs;
     int32_t *actions;
@@ -523,6 +538,7 @@ static void player_calc_level(Env *e, Player *p) {
 
 static void player_add_score(Env *e, Player *p, float s) {
     p->score += s;
+    p->total_gain += s;
     p->r_acc += e->cfg.w_score * s;
     if (p->score > p->peak_score) p->peak_score = p->score;
     player_calc_level(e, p);
@@ -717,6 +733,8 @@ static void spawn_player(Env *e, int pi, float x, float y) {
     p->ticks_farming = p->ticks_fighting = 0;
     p->ep_return = 0;
     p->hp_frac_prev = 1.0f;
+    p->near_ticks = p->fire_ticks = p->move_ticks = p->death_cause = 0;
+    p->gain_kills = 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -939,6 +957,8 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
             player_add_score(e, kp, victim->score_reward);
             if (victim->kind == K_TANK) {
                 kp->kills++;
+                kp->kills_total++;
+                kp->gain_kills += victim->score_reward;
                 kp->r_acc += e->cfg.w_kill;
             }
         }
@@ -946,6 +966,8 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
     if (victim->kind == K_TANK) {
         Player *vp = &e->players[victim->player];
         vp->died = 1;
+        vp->deaths_total++;
+        vp->death_cause = source->kind == K_TANK ? CAUSE_TANK : (source->kind == K_SHAPE ? CAUSE_SHAPE : CAUSE_PROJECTILE);
         vp->r_acc -= e->cfg.w_death;
     }
 }
@@ -1262,6 +1284,17 @@ static void diep_tick(Env *e) {
         if (p->ent < 0) continue;
         p->life_ticks++;
         Ent *t = &e->ents[p->ent];
+        p->fire_ticks += p->fire != 0;
+        p->move_ticks += p->mvx != 0 || p->mvy != 0;
+        {   /* is another tank on this player's screen? */
+            float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
+            for (int qi = 0; qi < e->n_players; qi++) {
+                const Player *q = &e->players[qi];
+                if (qi == pi || q->ent < 0) continue;
+                const Ent *u = &e->ents[q->ent];
+                if (fabsf(u->x - t->x) - u->size <= hw && fabsf(u->y - t->y) - u->size <= hh) { p->near_ticks++; break; }
+            }
+        }
         p->cam_x = t->x;
         p->cam_y = t->y;
         if (p->zoomed) {
@@ -1633,6 +1666,17 @@ static void log_life_end(Env *e, Player *p) {
     l->sum_level += p->level;
     l->sum_gain += p->peak_score - p->spawn_score;
     l->n += 1;
+    DiepBeh *b = p->is_agent ? &e->beh : &e->bot_beh;
+    b->n += 1;
+    b->dmg_dealt += p->dmg_dealt; b->dmg_taken += p->dmg_taken;
+    b->near_ticks += p->near_ticks; b->fire_ticks += p->fire_ticks; b->move_ticks += p->move_ticks;
+    b->life_ticks += p->life_ticks;
+    b->gain_kills += p->gain_kills;
+    b->gain_shapes += (p->peak_score - p->spawn_score) - p->gain_kills;
+    b->cause[p->death_cause < N_CAUSES ? p->death_cause : 0] += 1;
+    for (int k = 0; k < N_STATS; k++) b->stats[k] += p->stats[k];
+    b->unspent += p->stats_avail;
+    b->tank_hist[p->tank] += 1;
 }
 
 static void write_agent_outputs(Env *e) {
@@ -1705,11 +1749,14 @@ static void diep_step_end(Env *e) {
             if (e->players[pi].ent >= 0) log_life_end(e, &e->players[pi]);
         uint64_t seed = ((uint64_t)rng_u32(&e->rng) << 32) | rng_u32(&e->rng);
         DiepLog lg = e->log, blg = e->bot_log;
+        DiepBeh bh = e->beh, bbh = e->bot_beh;
         float *o = e->obs; int32_t *a = e->actions; float *r = e->rewards;
         uint8_t *te = e->terminals, *tr = e->truncations, *m = e->masks;
         diep_reset(e, seed);
         e->log = lg;
         e->bot_log = blg;
+        e->beh = bh;
+        e->bot_beh = bbh;
         e->obs = o; e->actions = a; e->rewards = r; e->terminals = te; e->truncations = tr; e->masks = m;
         diep_tick(e); /* spawn everyone */
     }

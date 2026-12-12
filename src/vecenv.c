@@ -113,6 +113,20 @@ void vec_get_log(VecEnv *v, float *out) {
     summarize(&b, out + 7);
 }
 
+/* Behaviour totals over the lives finished since the last call: one DiepBeh
+ * (as floats) for agents, then one for scripted bots. Clears them. */
+int diep_beh_size(void) { return (int)(sizeof(DiepBeh) / sizeof(float)); }
+void vec_get_behaviour(VecEnv *v, float *out) {
+    int n = diep_beh_size();
+    memset(out, 0, sizeof(float) * 2 * n);
+    for (int i = 0; i < v->n_envs; i++) {
+        float *a = (float *)&v->envs[i].beh, *b = (float *)&v->envs[i].bot_beh;
+        for (int k = 0; k < n; k++) { out[k] += a[k]; out[n + k] += b[k]; }
+        memset(a, 0, sizeof(DiepBeh));
+        memset(b, 0, sizeof(DiepBeh));
+    }
+}
+
 /* obs layout: OBS_SELF, K_TANKS, TANK_F, K_PROJ, PROJ_F, K_SHAPES, SHAPE_F */
 void diep_obs_layout(int *out) {
     out[0] = OBS_SELF; out[1] = K_TANKS; out[2] = TANK_F; out[3] = K_PROJ;
@@ -139,7 +153,7 @@ void vec_stop_record(VecEnv *v) {
 /* ------------------------------------------------------------------ */
 
 #define EXPORT_ENT_F 21
-#define EXPORT_PL_F 48
+#define EXPORT_PL_F 56
 int diep_export_ent_f(void) { return EXPORT_ENT_F; }
 int diep_export_pl_f(void) { return EXPORT_PL_F; }
 int diep_max_players(void) { return MAX_PLAYERS; }
@@ -191,6 +205,9 @@ int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players
         o[39] = (float)nd; o[40] = (float)md; o[41] = (float)p->spawn_tick;
         o[42] = p->mvx; o[43] = p->mvy; o[44] = p->ep_return; o[45] = p->peak_score;
         o[46] = p->dmg_dealt; o[47] = p->dmg_taken;
+        o[48] = p->total_gain; o[49] = (float)p->kills_total; o[50] = (float)p->deaths_total;
+        o[51] = (float)p->near_ticks; o[52] = (float)p->fire_ticks; o[53] = (float)p->move_ticks;
+        o[54] = p->gain_kills; o[55] = (float)p->death_cause;
     }
     return n;
 }
