@@ -82,7 +82,7 @@ static void draw_world(Env *e, int follow, int show_fov) {
     }
     if (show_fov && follow >= 0 && e->players[follow].ent >= 0) {
         Player *p = &e->players[follow];
-        float hw = 1280.0f / p->fov, hh = 720.0f / p->fov;
+        float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
         DrawRectangleLinesEx((Rectangle){p->cam_x - hw, p->cam_y - hh, 2 * hw, 2 * hh}, 6, RED);
     }
 }

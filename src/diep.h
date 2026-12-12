@@ -32,6 +32,11 @@
 #define ARENA_PADDING 200.0f
 #define SPAWN_PROTECT_TICKS 374
 #define REGEN_BOOST_TICKS 750
+/* What a player can see: the game client shows 1920/fov by 1080/fov units on a
+ * 16:9 window (scale = fov * max(w/1920, h/1080)). The server sends a larger box
+ * (2560/fov by 1440/fov); agents and scripted bots are limited to the screen. */
+#define VIEW_HALF_W 960.0f
+#define VIEW_HALF_H 540.0f
 
 enum { ST_MOVE, ST_RELOAD, ST_BDMG, ST_BPEN, ST_BSPD, ST_BODY, ST_HP, ST_REGEN };
 
@@ -1363,7 +1368,7 @@ static void bot_act(Env *e, int pi) {
         return;
     }
     /* view rectangle like a player's screen */
-    float hw = 1280.0f / p->fov, hh = 720.0f / p->fov;
+    float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
     int best = -1; float best_score = -1e30f;
     int threat = -1; float threat_d = 1e30f;
     GRID_QUERY(e, t->x, t->y, hw + VIEW_MARGIN, hh + VIEW_MARGIN, i, {
@@ -1537,7 +1542,7 @@ static void write_obs(Env *e, int pi, float *o) {
     s[40 + p->tank] = 1.0f;
 
     float cx = p->cam_x, cy = p->cam_y;
-    float hw = 1280.0f / p->fov, hh = 720.0f / p->fov;
+    float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
     Near nt[K_TANKS], np[K_PROJ], ns[K_SHAPES];
     int ntn = 0, npn = 0, nsn = 0;
     GRID_QUERY(e, cx, cy, hw + VIEW_MARGIN, hh + VIEW_MARGIN, i, {

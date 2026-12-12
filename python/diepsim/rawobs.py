@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from . import (ACTION_DIMS, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
+from . import (ACTION_DIMS, VIEW_HALF_H, VIEW_HALF_W, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
                SHAPE_F, TANK_F, tank_table)
 
 E = {c: i for i, c in enumerate(ENT_COLS)}
@@ -80,7 +80,7 @@ def build_obs(ents, players, pi, tick, half, max_ticks=0):
     s[40 + int(p[P["tank"]])] = 1.0
 
     cx, cy = p[P["cam_x"]], p[P["cam_y"]]
-    hw, hh = 1280.0 / p[P["fov"]], 720.0 / p[P["fov"]]
+    hw, hh = VIEW_HALF_W / p[P["fov"]], VIEW_HALF_H / p[P["fov"]]
     ex, ey, es = ents[:, E["x"]], ents[:, E["y"]], ents[:, E["size"]]
     vis = (np.abs(ex - cx) - es <= hw) & (np.abs(ey - cy) - es <= hh) & (ents[:, E["id"]] != ent_id)
     vis &= ~((ents[:, E["opacity"]] <= 0) & (ents[:, E["death_frame"]] < 0))

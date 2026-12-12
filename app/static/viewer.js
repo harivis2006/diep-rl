@@ -175,9 +175,8 @@ export async function watchPage(main, q) {
     const fcx = pe && !camJump ? lerp(pe.p[fo + P.cam_x], p[fo + P.cam_x]) : p[fo + P.cam_x], fcy = pe && !camJump ? lerp(pe.p[fo + P.cam_y], p[fo + P.cam_y]) : p[fo + P.cam_y];
     const fov = Math.max(p[fo + P.fov], 0.05);
     // camera
-    // The game client shows 1920/fov by 1080/fov units on a 16:9 window; the server (and the agent's
-    // observation) covers a larger box of 2560/fov by 1440/fov.
-    const fovHW = 1280 / fov, fovHH = 720 / fov, scrHW = 960 / fov, scrHH = 540 / fov;
+    // The game client shows 1920/fov by 1080/fov units on a 16:9 window. Agents observe that same box.
+    const scrHW = meta.view_half[0] / fov, scrHH = meta.view_half[1] / fov, fovHW = scrHW, fovHH = scrHH;
     if (overview) { cam.x = pan.x; cam.y = pan.y; cam.s = Math.min(W, H) / (half * 2 + 600) * zoomMul; }
     else { cam.x = fcx + pan.x; cam.y = fcy + pan.y; cam.s = fov * Math.max(W / 1920, H / 1080) * zoomMul; }
     const s = cam.s, SX = x => (x - cam.x) * s + W / 2, SY = y => (y - cam.y) * s + H / 2;
@@ -240,8 +239,7 @@ export async function watchPage(main, q) {
     // what the followed tank can see, and what its policy observed
     const box = (hw, hh, label, col) => { g.strokeStyle = col; g.lineWidth = 1; g.setLineDash([8, 6]); g.strokeRect(SX(fcx - hw), SY(fcy - hh), hw * 2 * s, hh * 2 * s); g.setLineDash([]);
       g.fillStyle = col; g.font = "11px -apple-system, sans-serif"; g.textAlign = "left"; g.fillText(label, SX(fcx - hw) + 6, SY(fcy - hh) + 14); };
-    if (overview || zoomMul < 0.99 || Math.abs(W / H - 16 / 9) > 0.02) box(scrHW, scrHH, "what a player's 16:9 screen shows", "rgba(255,255,255,.45)");
-    if (showObs && info.roles[follow] !== "bot" && info.roles[follow] !== "human") box(fovHW, fovHH, "what the agent observes (the area the server sends)", "rgba(77,163,255,.6)");
+    if (showObs || overview || zoomMul < 0.99) box(scrHW, scrHH, info.roles[follow] === "human" ? "a 16:9 screen" : "what this tank can see (a player's 16:9 screen)", "rgba(255,255,255,.45)");
     if (alive && insight && insight.player === follow) {
       const te = p[fo + P.ent]; let tx = null, ty = null, tr = 50;
       const to = frame.idx.get(te); if (to !== undefined) { [tx, ty] = PX(to); tr = e[to + cols.size]; }

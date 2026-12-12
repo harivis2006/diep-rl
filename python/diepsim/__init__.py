@@ -76,6 +76,8 @@ def _load():
     lib.diep_barrel_info.argtypes = [I, I, P]
     lib.diep_level_score.argtypes = [I]
     lib.diep_level_score.restype = Fl
+    lib.diep_view_half_w.restype = Fl
+    lib.diep_view_half_h.restype = Fl
     lib.diep_get_default_config.argtypes = [ctypes.POINTER(DiepConfig)]
     lib.diep_tank_name.restype = ctypes.c_char_p
     if lib.diep_config_size() != ctypes.sizeof(DiepConfig):
@@ -96,6 +98,8 @@ _lib.diep_obs_layout(_layout)
 OBS_SELF, K_TANKS, TANK_F, K_PROJ, PROJ_F, K_SHAPES, SHAPE_F = list(_layout)
 
 
+# half-size of what a player sees, in world units, is VIEW_HALF_W / fov by VIEW_HALF_H / fov
+VIEW_HALF_W, VIEW_HALF_H = _lib.diep_view_half_w(), _lib.diep_view_half_h()
 ENT_F = _lib.diep_export_ent_f()
 PL_F = _lib.diep_export_pl_f()
 MAX_PLAYERS = _lib.diep_max_players()

@@ -234,6 +234,8 @@ void diep_barrel_info(int tank, int b, float *out) {
     out[5] = (float)bd->btype; out[6] = bd->delay; out[7] = bd->reload;
 }
 
+float diep_view_half_w(void) { return VIEW_HALF_W; }
+float diep_view_half_h(void) { return VIEW_HALF_H; }
 float diep_level_score(int level) { init_level_table(); return level_to_score(level); }
 
 uint64_t vec_hash(VecEnv *v, int i) { return diep_hash(&v->envs[i]); }
