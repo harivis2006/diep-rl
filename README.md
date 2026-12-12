@@ -133,7 +133,7 @@ AddressSanitizer does not run on this Mac's toolchain (it fails on an empty prog
 - **Observation (720 floats):** a self block (health, level, score, position, velocity, stats and limits, reload readiness, rank, drones, tank one-hot), then the nearest 8 tanks, 24 enemy projectiles and 16 shapes inside the area a player's 16:9 screen shows (1920/fov by 1080/fov units, the game client's own scaling), in egocentric coordinates with a presence flag. The server sends a box one-third wider and taller; agents and scripted bots do not use the extra. Invisible tanks are hidden as in the game.
 - **Actions (7 heads):** move (9), aim angle (32 bins, world-relative), aim distance (4), fire, right-click (repel or zoom), stat upgrade (none + 8, masked), tank upgrade (none + up to 8 options, masked).
 - **Rewards:** score gained × `w_score`, + `w_kill` per tank kill, − `w_death` on death, optional health-change shaping. One life is one episode; agents respawn at the game's respawn level, so the arena never stops.
-- **Fairness hooks:** decisions every `frameskip` ticks. Reaction delay and aim-speed limits are not implemented yet.
+- **Timing:** decisions every `frameskip` ticks. Agents see only what a player's screen shows; by design there is no reaction delay or aim-speed limit.
 
 ## Licence
 
