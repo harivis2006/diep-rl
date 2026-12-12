@@ -60,6 +60,22 @@ def _load():
     lib.vec_hash.argtypes = [P, ctypes.c_int]
     lib.vec_hash.restype = ctypes.c_uint64
     lib.vec_free.argtypes = [P]
+    I, Fl = ctypes.c_int, ctypes.c_float
+    lib.vec_view_begin.argtypes = [P, I]
+    lib.vec_view_tick.argtypes = [P, I, I]
+    lib.vec_view_end.argtypes = [P, I]
+    lib.vec_env_info.argtypes = [P, I, P]
+    lib.vec_export_state.argtypes = [P, I, P, I, P]
+    lib.vec_export_state.restype = I
+    lib.vec_player_last_dmg_tick.argtypes = [P, I, I]
+    lib.vec_set_manual.argtypes = [P, I, I, I]
+    lib.vec_set_input.argtypes = [P, I, I, Fl, Fl, Fl, Fl, I, I]
+    lib.vec_player_upgrade_stat.argtypes = [P, I, I, I]
+    lib.vec_player_upgrade_tank.argtypes = [P, I, I, I]
+    lib.diep_tank_info.argtypes = [I, P]
+    lib.diep_barrel_info.argtypes = [I, I, P]
+    lib.diep_level_score.argtypes = [I]
+    lib.diep_level_score.restype = Fl
     lib.diep_get_default_config.argtypes = [ctypes.POINTER(DiepConfig)]
     lib.diep_tank_name.restype = ctypes.c_char_p
     if lib.diep_config_size() != ctypes.sizeof(DiepConfig):
@@ -78,6 +94,48 @@ LOG_FIELDS = ["lives", "return", "life_ticks", "peak_score", "kills", "level", "
 _layout = (ctypes.c_int * 7)()
 _lib.diep_obs_layout(_layout)
 OBS_SELF, K_TANKS, TANK_F, K_PROJ, PROJ_F, K_SHAPES, SHAPE_F = list(_layout)
+
+
+ENT_F = _lib.diep_export_ent_f()
+PL_F = _lib.diep_export_pl_f()
+MAX_PLAYERS = _lib.diep_max_players()
+# column names of the exported state tables (see vec_export_state in src/vecenv.c)
+ENT_COLS = ["id", "gen", "kind", "shape", "sides", "player", "team", "x", "y", "vx", "vy", "angle", "size",
+            "health", "max_health", "dmg", "opacity", "death_frame", "flashing", "shiny", "last_dmg_tick"]
+PL_COLS = (["active", "is_agent", "bot_kind", "ent", "tank", "level", "score", "stats_avail"]
+           + [f"stat{i}" for i in range(8)] + [f"lim{i}" for i in range(8)]
+           + ["move_speed", "reload_time", "fov", "scale", "mx", "my", "fire", "repel", "cam_x", "cam_y", "zoomed",
+              "kills", "life_ticks", "shoot_pos0", "shoot_reload0", "drones", "max_drones", "spawn_tick",
+              "mvx", "mvy", "ep_return", "peak_score", "dmg_dealt", "dmg_taken"])
+KINDS = ["none", "tank", "bullet", "trap", "drone", "shape"]
+SHAPES = ["square", "triangle", "pentagon", "alpha_pentagon", "crasher_small", "crasher_large"]
+STAT_NAMES = ["Movement Speed", "Reload", "Bullet Damage", "Bullet Penetration", "Bullet Speed", "Body Damage",
+              "Max Health", "Health Regen"]
+
+
+def tank_table():
+    """Tank and barrel geometry for drawing: a list indexed by tank id."""
+    out = []
+    buf = (ctypes.c_float * 16)()
+    bb = (ctypes.c_float * 8)()
+    for i in range(_lib.diep_n_tank_ids()):
+        _lib.diep_tank_info(i, buf)
+        v = list(buf)
+        if not v[0]:
+            out.append(None)
+            continue
+        barrels = []
+        for b in range(int(v[14])):
+            _lib.diep_barrel_info(i, b, bb)
+            barrels.append(dict(angle=bb[0], offset=bb[1], distance=bb[2], size=bb[3], width=bb[4], type=int(bb[5])))
+        out.append(dict(id=i, name=TANK_NAMES[i], supported=bool(v[1]), level_req=int(v[2]),
+                        upgrades=[int(u) for u in v[4:4 + int(v[3])]], field_factor=v[12], sides=int(v[13]),
+                        base_size=v[15], barrels=barrels))
+    return out
+
+
+def level_scores():
+    return [_lib.diep_level_score(l) for l in range(46)]
 
 
 def default_config(**overrides):
@@ -133,6 +191,50 @@ class VecEnv:
 
     def stop_record(self):
         _lib.vec_stop_record(self._ptr)
+
+    # ---- viewer / bridge API (one arena at a time) ----
+    def view_begin(self, actions, i=0):
+        """Apply this decision's actions to arena i; follow with frameskip view_tick calls and view_end."""
+        np.copyto(self.actions, np.asarray(actions, dtype=np.int32).reshape(self.actions.shape))
+        _lib.vec_view_begin(self._ptr, i)
+
+    def view_tick(self, k, i=0):
+        _lib.vec_view_tick(self._ptr, i, k)
+
+    def view_end(self, i=0):
+        _lib.vec_view_end(self._ptr, i)
+        return self.observations, self.rewards, self.terminals, self.truncations, self.masks
+
+    def info(self, i=0):
+        out = np.zeros(6, dtype=np.float32)
+        _lib.vec_env_info(self._ptr, i, out.ctypes.data)
+        return dict(tick=int(out[0]), n_players=int(out[1]), half=float(out[2]), max_ticks=int(out[3]),
+                    frameskip=int(out[4]), n_entities=int(out[5]))
+
+    def export_state(self, i=0):
+        """(entities [n, ENT_F], players [n_players, PL_F]) float32 tables; see ENT_COLS / PL_COLS."""
+        cap = self.config.max_entities
+        if not hasattr(self, "_ent_buf"):
+            self._ent_buf = np.zeros((cap, ENT_F), dtype=np.float32)
+            self._pl_buf = np.zeros((MAX_PLAYERS, PL_F), dtype=np.float32)
+        n = _lib.vec_export_state(self._ptr, i, self._ent_buf.ctypes.data, cap, self._pl_buf.ctypes.data)
+        npl = self.config.n_agents + self.config.n_bots
+        return self._ent_buf[:n], self._pl_buf[:npl]
+
+    def last_dmg_tick(self, pi, i=0):
+        return _lib.vec_player_last_dmg_tick(self._ptr, i, pi)
+
+    def set_manual(self, pi, on=True, i=0):
+        _lib.vec_set_manual(self._ptr, i, pi, int(on))
+
+    def set_input(self, pi, mvx, mvy, mx, my, fire, repel, i=0):
+        _lib.vec_set_input(self._ptr, i, pi, mvx, mvy, mx, my, int(fire), int(repel))
+
+    def upgrade_stat(self, pi, stat, i=0):
+        return _lib.vec_player_upgrade_stat(self._ptr, i, pi, stat)
+
+    def upgrade_tank(self, pi, idx, i=0):
+        return _lib.vec_player_upgrade_tank(self._ptr, i, pi, idx)
 
     def state_hash(self, i=0):
         return _lib.vec_hash(self._ptr, i)

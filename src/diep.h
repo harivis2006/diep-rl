@@ -193,6 +193,7 @@ typedef struct {
     float dmg_dealt, dmg_taken, ep_return, peak_score, hp_frac_prev, spawn_score;
     int ticks_fighting, ticks_farming;
     int bot_target, bot_timer, bot_strafe;
+    int manual;                 /* inputs are set directly (human play); actions are ignored */
 } Player;
 
 /* ------------------------------------------------------------------ */
@@ -1591,7 +1592,7 @@ static const float MOVE_DY[N_MOVE] = {0, 0, 0.70710678f, 1, 0.70710678f, 0, -0.7
 
 static void apply_action(Env *e, int pi, const int32_t *a) {
     Player *p = &e->players[pi];
-    if (p->ent < 0) return;
+    if (p->ent < 0 || p->manual) return;
     Ent *t = &e->ents[p->ent];
     int mv = a[A_MOVE];
     if (mv < 0 || mv >= N_MOVE) mv = 0;
@@ -1610,7 +1611,7 @@ static void apply_action(Env *e, int pi, const int32_t *a) {
 /* aim angle is world-relative so the mouse follows the tank between decisions */
 static void refresh_aim(Env *e, int pi, const int32_t *a) {
     Player *p = &e->players[pi];
-    if (p->ent < 0) return;
+    if (p->ent < 0 || p->manual) return;
     Ent *t = &e->ents[p->ent];
     float ang = (a[A_AIM] % N_AIM) * (D_PI2 / N_AIM);
     float dist = AIM_DISTS[(a[A_AIMDIST] % N_AIMDIST + N_AIMDIST) % N_AIMDIST];
@@ -1638,30 +1639,37 @@ static void write_agent_outputs(Env *e) {
     }
 }
 
-/* One agent decision: apply actions, run frameskip ticks, write outputs. */
-static void diep_step(Env *e) {
+/* One agent decision is begin + frameskip ticks + end. The three parts are
+ * exposed separately so a viewer can draw every tick. */
+static void diep_step_begin(Env *e) {
     int na = e->cfg.n_agents;
     for (int ai = 0; ai < na; ai++) {
         e->players[ai].r_acc = 0;
         e->players[ai].died = 0;
         if (e->actions) apply_action(e, ai, e->actions + (size_t)ai * N_HEADS);
     }
-    for (int k = 0; k < e->cfg.frameskip; k++) {
-        if (k % 2 == 0)
-            for (int pi = na; pi < e->n_players; pi++) bot_act(e, pi);
-        if (k > 0 && e->actions)
-            for (int ai = 0; ai < na; ai++) refresh_aim(e, ai, e->actions + (size_t)ai * N_HEADS);
-        diep_tick(e);
-        for (int ai = 0; ai < na; ai++) {
-            Player *p = &e->players[ai];
-            if (p->ent >= 0 && !p->died) {
-                Ent *t = &e->ents[p->ent];
-                float f = t->health / t->max_health;
-                p->r_acc += e->cfg.w_health * (f - p->hp_frac_prev);
-                p->hp_frac_prev = f;
-            }
+}
+
+static void diep_step_tick(Env *e, int k) {
+    int na = e->cfg.n_agents;
+    if (k % 2 == 0)
+        for (int pi = na; pi < e->n_players; pi++) bot_act(e, pi);
+    if (k > 0 && e->actions)
+        for (int ai = 0; ai < na; ai++) refresh_aim(e, ai, e->actions + (size_t)ai * N_HEADS);
+    diep_tick(e);
+    for (int ai = 0; ai < na; ai++) {
+        Player *p = &e->players[ai];
+        if (p->ent >= 0 && !p->died) {
+            Ent *t = &e->ents[p->ent];
+            float f = t->health / t->max_health;
+            p->r_acc += e->cfg.w_health * (f - p->hp_frac_prev);
+            p->hp_frac_prev = f;
         }
     }
+}
+
+static void diep_step_end(Env *e) {
+    int na = e->cfg.n_agents;
     int trunc = e->cfg.max_ticks > 0 && e->tick >= e->cfg.max_ticks;
     for (int ai = 0; ai < na; ai++) {
         Player *p = &e->players[ai];
@@ -1701,6 +1709,13 @@ static void diep_step(Env *e) {
         diep_tick(e); /* spawn everyone */
     }
     write_agent_outputs(e);
+}
+
+/* One agent decision: apply actions, run frameskip ticks, write outputs. */
+static void diep_step(Env *e) {
+    diep_step_begin(e);
+    for (int k = 0; k < e->cfg.frameskip; k++) diep_step_tick(e, k);
+    diep_step_end(e);
 }
 
 /* Reset and spawn all players; writes initial observations. */

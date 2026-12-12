@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diep-rl monitor</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/runs">diep-rl</a>
+  <nav>
+    <a href="#/runs" data-nav="runs">Runs</a>
+    <a href="#/watch" data-nav="watch">Watch</a>
+    <a href="#/compare" data-nav="compare">Compare</a>
+  </nav>
+  <div class="sys" id="sys" title="This machine"></div>
+</header>
+<main id="main"></main>
+<div id="tooltip" class="tooltip" hidden></div>
+<script type="module" src="/static/main.js"></script>
+</body>
+</html>

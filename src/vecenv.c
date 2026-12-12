@@ -134,6 +134,108 @@ void vec_stop_record(VecEnv *v) {
     v->replay = NULL;
 }
 
+/* ------------------------------------------------------------------ */
+/* Viewer and bridge API: per-tick stepping, state export, manual input */
+/* ------------------------------------------------------------------ */
+
+#define EXPORT_ENT_F 21
+#define EXPORT_PL_F 48
+int diep_export_ent_f(void) { return EXPORT_ENT_F; }
+int diep_export_pl_f(void) { return EXPORT_PL_F; }
+int diep_max_players(void) { return MAX_PLAYERS; }
+
+void vec_view_begin(VecEnv *v, int i) { diep_step_begin(&v->envs[i]); }
+void vec_view_tick(VecEnv *v, int i, int k) { diep_step_tick(&v->envs[i], k); }
+void vec_view_end(VecEnv *v, int i) { diep_step_end(&v->envs[i]); }
+
+/* out: tick, n_players, half arena size, max_ticks, frameskip, live entity count */
+void vec_env_info(VecEnv *v, int i, float *out) {
+    Env *e = &v->envs[i];
+    int n = 0;
+    for (int k = 0; k <= e->last_id; k++) n += e->ents[k].kind != K_NONE;
+    out[0] = (float)e->tick; out[1] = (float)e->n_players; out[2] = e->half;
+    out[3] = (float)e->cfg.max_ticks; out[4] = (float)e->cfg.frameskip; out[5] = (float)n;
+}
+
+/* Writes one row of EXPORT_ENT_F floats per live entity and one row of
+ * EXPORT_PL_F floats per player slot. Returns the entity count written. */
+int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players) {
+    Env *e = &v->envs[i];
+    int n = 0;
+    for (int id = 0; id <= e->last_id && n < max_ents; id++) {
+        const Ent *t = &e->ents[id];
+        if (t->kind == K_NONE) continue;
+        float *o = ents + (size_t)n * EXPORT_ENT_F;
+        o[0] = (float)id; o[1] = (float)t->gen; o[2] = (float)t->kind; o[3] = (float)t->shape;
+        o[4] = (float)t->sides; o[5] = (float)t->player; o[6] = (float)t->team;
+        o[7] = t->x; o[8] = t->y; o[9] = t->vx; o[10] = t->vy; o[11] = t->angle; o[12] = t->size;
+        o[13] = t->health; o[14] = t->max_health; o[15] = t->dmg; o[16] = t->opacity;
+        o[17] = (float)t->death_frame; o[18] = (float)t->flashing; o[19] = (float)t->shiny; o[20] = (float)t->last_dmg_tick;
+        n++;
+    }
+    for (int pi = 0; pi < e->n_players; pi++) {
+        const Player *p = &e->players[pi];
+        float *o = players + (size_t)pi * EXPORT_PL_F;
+        const TankDef *d = tdef(p->tank);
+        int nd = 0, md = 0;
+        for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++)
+            if (bdef(p->tank, b)->btype == 2) { nd += p->drone_count[b]; md += bdef(p->tank, b)->drone_count; }
+        o[0] = (float)p->active; o[1] = (float)p->is_agent; o[2] = (float)p->bot_kind; o[3] = (float)p->ent;
+        o[4] = (float)p->tank; o[5] = (float)p->level; o[6] = p->score; o[7] = (float)p->stats_avail;
+        for (int s = 0; s < N_STATS; s++) { o[8 + s] = (float)p->stats[s]; o[16 + s] = (float)p->stat_lim[s]; }
+        o[24] = p->move_speed; o[25] = p->reload_time; o[26] = p->fov; o[27] = p->scale;
+        o[28] = p->mx; o[29] = p->my; o[30] = (float)p->fire; o[31] = (float)p->repel;
+        o[32] = p->cam_x; o[33] = p->cam_y; o[34] = (float)p->zoomed;
+        o[35] = (float)p->kills; o[36] = (float)p->life_ticks;
+        o[37] = p->shoot_pos[0]; o[38] = p->shoot_reload[0];
+        o[39] = (float)nd; o[40] = (float)md; o[41] = (float)p->spawn_tick;
+        o[42] = p->mvx; o[43] = p->mvy; o[44] = p->ep_return; o[45] = p->peak_score;
+        o[46] = p->dmg_dealt; o[47] = p->dmg_taken;
+    }
+    return n;
+}
+
+/* last damage tick of a player's body, for the regen-boost observation feature */
+int vec_player_last_dmg_tick(VecEnv *v, int i, int pi) {
+    Env *e = &v->envs[i];
+    Player *p = &e->players[pi];
+    return p->ent >= 0 ? e->ents[p->ent].last_dmg_tick : -1;
+}
+
+void vec_set_manual(VecEnv *v, int i, int pi, int on) { v->envs[i].players[pi].manual = on; }
+
+void vec_set_input(VecEnv *v, int i, int pi, float mvx, float mvy, float mx, float my, int fire, int repel) {
+    Player *p = &v->envs[i].players[pi];
+    float m = sqrtf(mvx * mvx + mvy * mvy);
+    if (m > 1.0f) { mvx /= m; mvy /= m; }
+    p->mvx = mvx; p->mvy = mvy; p->mx = mx; p->my = my; p->fire = fire; p->repel = repel;
+}
+
+int vec_player_upgrade_stat(VecEnv *v, int i, int pi, int stat) {
+    return player_upgrade_stat(&v->envs[i], &v->envs[i].players[pi], stat);
+}
+
+int vec_player_upgrade_tank(VecEnv *v, int i, int pi, int idx) {
+    return player_upgrade_tank(&v->envs[i], &v->envs[i].players[pi], idx);
+}
+
+/* out: exists, supported, level_req, n_upgrades, upgrades[8], field_factor, sides, n_barrels, base_size */
+void diep_tank_info(int id, float *out) {
+    const TankDef *d = &TANK_DEFS[id];
+    out[0] = (float)d->exists; out[1] = (float)d->supported; out[2] = (float)d->level_req; out[3] = (float)d->n_upgrades;
+    for (int u = 0; u < 8; u++) out[4 + u] = u < d->n_upgrades ? (float)d->upgrades[u] : -1.0f;
+    out[12] = d->field_factor; out[13] = (float)d->sides; out[14] = (float)d->n_barrels; out[15] = tank_base_size(d);
+}
+
+/* out: angle, offset, distance, size, width, btype, delay, reload */
+void diep_barrel_info(int tank, int b, float *out) {
+    const BarrelDef *bd = bdef(tank, b);
+    out[0] = bd->angle; out[1] = bd->offset; out[2] = bd->distance; out[3] = bd->size; out[4] = bd->width;
+    out[5] = (float)bd->btype; out[6] = bd->delay; out[7] = bd->reload;
+}
+
+float diep_level_score(int level) { init_level_table(); return level_to_score(level); }
+
 uint64_t vec_hash(VecEnv *v, int i) { return diep_hash(&v->envs[i]); }
 
 void vec_free(VecEnv *v) {

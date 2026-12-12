@@ -4,6 +4,7 @@ CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-function
 UNAME := $(shell uname)
 DIEPCUSTOM ?= ../refs/diepcustom
+PYTHON ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 TANKDEFS_JSON ?= $(DIEPCUSTOM)/src/Const/TankDefinitions.json
 
 ifeq ($(UNAME),Darwin)
@@ -49,7 +50,8 @@ build/test_core: tests/test_core.c $(HDRS) | build
 
 test: build/test_core
 	$(GUARD) ./build/test_core $(or $(FUZZ_STEPS),200000)
-	PYTHONPATH=python python3 tests/test_python.py
+	PYTHONPATH=python $(PYTHON) tests/test_python.py
+	PYTHONPATH=python:. $(PYTHON) tests/test_app.py
 
 parity: build/trace_c
 	python3 parity/run_parity.py $(DIEPCUSTOM)
@@ -59,7 +61,10 @@ bench: build/bench
 	./build/bench 5 6000 80 4 4
 	./build/bench 5 22300 1000 8 40
 
+serve: $(LIB)
+	PYTHONPATH=python:. $(PYTHON) -m app
+
 clean:
 	rm -rf build
 
-.PHONY: all test parity bench clean
+.PHONY: all test parity bench clean serve

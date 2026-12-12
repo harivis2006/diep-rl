@@ -1,21 +1,62 @@
-# diepsim
+# diep-rl
 
-A headless, deterministic C simulator of classic diep.io FFA for reinforcement learning, with a raylib viewer, Python bindings, a parity suite that checks it tick by tick against the diepcustom server, and a small PPO trainer.
+Reinforcement learning for classic diep.io FFA: a fast headless simulator, a web app to watch games and monitor training, and a bridge to run agents on a local diepcustom server.
 
-## Build and run
+| Part | What it is |
+|---|---|
+| **Simulator** (`src/`) | Deterministic C simulator of classic FFA, checked tick by tick against the diepcustom server |
+| **Web app** (`app/`) | One local site with the training monitor and the game viewer |
+| **Trainer** (`python/train_ppo.py`) | A small PPO baseline that writes runs the monitor can read |
+| **Bridge** (`bridge/`) | Plugin that lets trained agents play on a diepcustom server, watched in the classic client |
 
-Requirements: a C compiler, Python 3 with numpy (and torch for training), raylib for the viewer (`brew install raylib`), and Node plus a diepcustom checkout for the parity suite.
+## Quick start
+
+Requirements: a C compiler and Python 3.10+. The native viewer also needs raylib; the parity suite needs Node and a diepcustom checkout.
 
 ```bash
-make                     # libdiep, bench, viewer, trace_c, test_core
-make test                # C tests (UBSan + Guard Malloc) and Python binding tests
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+make build/libdiep.dylib      # build/libdiep.so on Linux; plain `make` also builds the native tools
+make serve                    # http://localhost:8000
+```
+
+On a rented GPU machine, run the same commands there and forward the port: `ssh -L 8000:localhost:8000 user@host`.
+
+## The web app
+
+**Runs** lists every run in `runs/` with its status, progress, speed and time left, and updates live. A run is shown as stalled when its heartbeat stops and as crashed when its process is gone. **New run** starts the trainer from the browser; a run page can stop it, which saves a final checkpoint.
+
+**A run's page** has charts grouped into game results, learning health, exploration and performance, each with a one-line explanation of what healthy looks like. Other tabs hold the latest values as a table, the checkpoints, the configuration, the trainer's output and an event log.
+
+**Compare** overlays up to eight runs on the same charts.
+
+**Watch** streams a live game from the server:
+
+| Mode | What you see |
+|---|---|
+| Watch a trained policy | Agents driven by any checkpoint of any run, with scripted bots alongside |
+| Play it yourself | You control a tank with WASD and the mouse, against a checkpoint |
+| Scripted bots only | The built-in farmer and hunter bots |
+| Replay a recording | A `.rpl` file written by `python/record.py` |
+
+Following an agent shows its field of view, the entities in its observation, its aim probabilities as a ring around the tank, its move and fire probabilities, and the critic's value estimate. The viewer has its own visual style; for the classic client see `bridge/README.md`.
+
+## Training
+
+```bash
+PYTHONPATH=python .venv/bin/python python/train_ppo.py --preset farm --total-steps 30000000 --name my-run
+```
+
+Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`). The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`.
+
+## Other commands
+
+```bash
+make                     # libdiep, bench, native viewer, trace_c, test_core
+make test                # C tests, Python binding tests, app tests
 make parity              # 12 scenarios vs diepcustom (DIEPCUSTOM=../refs/diepcustom)
 make bench
-./build/viewer play      # you are player 0: WASD, mouse aim/fire, 1-8 stats, U/Y/I/O upgrade
-./build/viewer watch     # scripted bots; TAB follow next, M overview, F view box, +/- speed
-PYTHONPATH=python python python/train_ppo.py --preset farm --total-steps 30000000
-PYTHONPATH=python python python/record.py --policy runs/farm/policy.pt --out build/farm.rpl
-./build/viewer replay build/farm.rpl
+./build/viewer play      # native raylib viewer
+PYTHONPATH=python python python/record.py --policy runs/<run>/policy.pt --out build/game.rpl
 ```
 
 `src/tankdefs.h` is generated from diepcustom's `TankDefinitions.json` by `tools/gen_tankdefs.py`; it is checked in, so diepcustom is only needed to regenerate it or run parity.
@@ -30,7 +71,12 @@ PYTHONPATH=python python python/record.py --policy runs/farm/policy.pt --out bui
 | `src/viewer.c` | raylib viewer: play, watch, replay, headless screenshots |
 | `src/bench.c` | Single-core throughput benchmark |
 | `python/diepsim/` | ctypes bindings (`VecEnv`) and an optional PettingZoo `ParallelEnv` wrapper |
-| `python/train_ppo.py` | Single-file PPO with an entity-pooling policy and action masks |
+| `python/train_ppo.py` | Single-file PPO with action masks; logs to the monitor |
+| `python/diepsim/policy.py` | The current policy network and checkpoint loader |
+| `python/diepsim/runlog.py` | Run logging read by the monitor |
+| `python/diepsim/rawobs.py` | Observations built from raw state tables (used by the bridge) |
+| `app/` | Web app: `server.py` (API), `runs.py` (run store), `game.py` (live game sessions), `static/` (front end) |
+| `bridge/` | diepcustom plugin, installer and instructions |
 | `python/record.py` | Plays a policy in one arena and writes a replay for the viewer |
 | `parity/` | Scenarios, the diepcustom tracer (`trace_ref.ts`), the C tracer, and the comparer |
 | `tests/` | Determinism, replay, all-tanks and fuzz tests; Python binding tests |
@@ -89,6 +135,8 @@ AddressSanitizer does not run on this Mac's toolchain (it fails on an empty prog
 - **Rewards:** score gained × `w_score`, + `w_kill` per tank kill, − `w_death` on death, optional health-change shaping. One life is one episode; agents respawn at the game's respawn level, so the arena never stops.
 - **Fairness hooks:** decisions every `frameskip` ticks. Reaction delay and aim-speed limits are not implemented yet.
 
-## Licensing note
+## Licence
 
-The simulator code is written independently. The tank and barrel numbers in `src/tankdefs.h` are generated from diepcustom's `TankDefinitions.json` (diepcustom is AGPL-3.0; the same reverse-engineered values appear in diepindepth, Apache-2.0). The parity tracer imports diepcustom's code from a separate checkout at test time and does not copy it. Pick a licence for this repository before publishing it.
+AGPL-3.0 (see `LICENSE`), the same licence as diepcustom. The simulator code is written independently. The tank and barrel numbers in `src/tankdefs.h` are generated from diepcustom's `TankDefinitions.json`, and `bridge/AgentBridge.ts` is compiled into a diepcustom server, which is why this repository uses a compatible licence. The parity tracer imports diepcustom's code from a separate checkout at test time and does not copy it.
+
+This project is for research on a simulator and on servers you run yourself. Do not run agents on public game servers: the game's rules ban bots.

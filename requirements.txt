@@ -1,0 +1,5 @@
+numpy
+torch
+fastapi
+uvicorn[standard]
+psutil

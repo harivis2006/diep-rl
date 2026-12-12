@@ -11,7 +11,6 @@ compares the agents' score gained per minute alive against the scripted
 nearest-shape farmer bots sharing the same arenas.
 """
 import argparse
-import csv
 import os
 import time
 
@@ -21,6 +20,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 import diepsim as ds
+from diepsim.policy import Policy, act, masked_logits  # noqa: F401 (re-exported)
+from diepsim.runlog import RunLogger
 
 PRESETS = {
     # small arenas full of shapes; agents share them with scripted farmer bots
@@ -30,66 +31,6 @@ PRESETS = {
     "ladder": dict(arena_size=5000.0, n_shapes=70, n_agents=4, n_bots=4, bot_kind="mixed",
                    w_score=0.01, w_kill=1.0, w_death=1.0, max_ticks=25 * 60 * 6, frameskip=4),
 }
-
-
-class Policy(nn.Module):
-    def __init__(self, hidden=256, ent=64):
-        super().__init__()
-        self.self_enc = nn.Sequential(nn.Linear(ds.OBS_SELF, 128), nn.ReLU(), nn.Linear(128, 128), nn.ReLU())
-        self.tank_enc = nn.Sequential(nn.Linear(ds.TANK_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
-        self.proj_enc = nn.Sequential(nn.Linear(ds.PROJ_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
-        self.shape_enc = nn.Sequential(nn.Linear(ds.SHAPE_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
-        self.trunk = nn.Sequential(nn.Linear(128 + 6 * ent, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU())
-        self.heads = nn.ModuleList([nn.Linear(hidden, d) for d in ds.ACTION_DIMS])
-        self.value = nn.Linear(hidden, 1)
-        for h in self.heads:
-            nn.init.orthogonal_(h.weight, 0.01)
-            nn.init.zeros_(h.bias)
-        nn.init.orthogonal_(self.value.weight, 1.0)
-
-    @staticmethod
-    def pool(x, mask):
-        m = mask.unsqueeze(-1)
-        mx = (x * m - (1 - m) * 1e4).amax(1)
-        mx = torch.where(mask.any(1, keepdim=True), mx, torch.zeros_like(mx))
-        mean = (x * m).sum(1) / m.sum(1).clamp(min=1)
-        return torch.cat([mx, mean], -1)
-
-    def split(self, obs):
-        o = 0
-        s = obs[:, :ds.OBS_SELF]; o += ds.OBS_SELF
-        t = obs[:, o:o + ds.K_TANKS * ds.TANK_F].view(-1, ds.K_TANKS, ds.TANK_F); o += ds.K_TANKS * ds.TANK_F
-        p = obs[:, o:o + ds.K_PROJ * ds.PROJ_F].view(-1, ds.K_PROJ, ds.PROJ_F); o += ds.K_PROJ * ds.PROJ_F
-        h = obs[:, o:o + ds.K_SHAPES * ds.SHAPE_F].view(-1, ds.K_SHAPES, ds.SHAPE_F)
-        return s, t, p, h
-
-    def forward(self, obs):
-        s, t, p, h = self.split(obs)
-        z = torch.cat([self.self_enc(s),
-                       self.pool(self.tank_enc(t), t[..., -1]),
-                       self.pool(self.proj_enc(p), p[..., -1]),
-                       self.pool(self.shape_enc(h), h[..., -1])], -1)
-        z = self.trunk(z)
-        return [hd(z) for hd in self.heads], self.value(z).squeeze(-1)
-
-
-def masked_logits(logits, masks):
-    out = list(logits)
-    ns = ds.ACTION_DIMS[5]
-    out[5] = logits[5].masked_fill(masks[:, :ns] == 0, -1e9)
-    out[6] = logits[6].masked_fill(masks[:, ns:ns + ds.ACTION_DIMS[6]] == 0, -1e9)
-    return out
-
-
-def act(policy, obs, masks, actions=None):
-    logits, value = policy(obs)
-    logits = masked_logits(logits, masks)
-    dists = [torch.distributions.Categorical(logits=l) for l in logits]
-    if actions is None:
-        actions = torch.stack([d.sample() for d in dists], 1)
-    logp = torch.stack([d.log_prob(actions[:, i]) for i, d in enumerate(dists)], 1).sum(1)
-    ent = torch.stack([d.entropy() for d in dists], 1).sum(1)
-    return actions, logp, ent, value
 
 
 class RunningStd:
@@ -126,8 +67,13 @@ def main():
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--out", default="runs/farm")
+    ap.add_argument("--out", default=None, help="run directory (default runs/<preset>-<time>)")
+    ap.add_argument("--name", default=None, help="display name in the monitor")
+    ap.add_argument("--log-every", type=int, default=5, help="iterations between log points")
+    ap.add_argument("--ckpt-every", type=int, default=2_000_000, help="steps between checkpoints")
     args = ap.parse_args()
+    if args.out is None:
+        args.out = os.path.join("runs", f"{args.preset}-{time.strftime('%m%d-%H%M%S')}")
 
     torch.manual_seed(args.seed)
     torch.set_num_threads(max(1, os.cpu_count() - args.threads))
@@ -137,8 +83,12 @@ def main():
     N, T = env.num_agents, args.horizon
     policy = Policy().to(dev)
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
+    n_params = sum(p.numel() for p in policy.parameters())
+    run = RunLogger(args.out, dict(vars(args), env=PRESETS[args.preset]), args.total_steps, name=args.name,
+                    extra=dict(preset=args.preset, n_params=n_params, agents=N, device=str(dev),
+                               torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS))
     print(f"preset {args.preset}: {args.n_envs} arenas x {env.n_agents} agents = {N} agents, "
-          f"{sum(p.numel() for p in policy.parameters()):,} params, device {dev}")
+          f"{n_params:,} params, device {dev}")
 
     obs_b = torch.zeros((T, N, ds.OBS_SIZE), device=dev)
     mask_b = torch.zeros((T, N, ds.MASK_SIZE), dtype=torch.uint8, device=dev)
@@ -151,88 +101,128 @@ def main():
 
     obs = torch.from_numpy(env.reset(seed=args.seed).copy()).to(dev)
     masks = torch.from_numpy(env.masks.copy()).to(dev)
-    log_f = open(os.path.join(args.out, "log.csv"), "w", newline="")
-    writer = csv.writer(log_f)
-    writer.writerow(["steps", "sps", "agent_score_per_min", "bot_score_per_min", "agent_peak", "bot_peak",
-                     "agent_level", "agent_kills", "life_ticks", "return", "pg_loss", "v_loss", "entropy"])
-    steps, t0, it = 0, time.time(), 0
+    steps, t0, it, next_ckpt = 0, time.time(), 0, args.ckpt_every
+    t_log, s_log = t0, 0
     agg = {"agents": [], "bots": []}
-    while steps < args.total_steps:
-        it += 1
-        frac = 1 - steps / args.total_steps
-        for g in opt.param_groups:
-            g["lr"] = args.lr * frac
-        policy.eval()
-        for t in range(T):
+    try:
+        while steps < args.total_steps:
+            it += 1
+            frac = 1 - steps / args.total_steps
+            for g in opt.param_groups:
+                g["lr"] = args.lr * frac
+            policy.eval()
+            for t in range(T):
+                with torch.no_grad():
+                    a, logp, _, v = act(policy, obs, masks)
+                obs_b[t], mask_b[t], act_b[t], logp_b[t], val_b[t] = obs, masks, a, logp, v
+                o, r, term, trunc, m = env.step(a.cpu().numpy())
+                done = np.logical_or(term, trunc)
+                ret_acc = ret_acc * args.gamma + r
+                ret_rms.update(ret_acc)
+                ret_acc[done] = 0
+                rew_b[t] = torch.from_numpy(r / ret_rms.std).to(dev)
+                done_b[t] = torch.from_numpy(done.astype(np.float32)).to(dev)
+                obs = torch.from_numpy(o.copy()).to(dev)
+                masks = torch.from_numpy(m.copy()).to(dev)
+            steps += T * N
             with torch.no_grad():
-                a, logp, _, v = act(policy, obs, masks)
-            obs_b[t], mask_b[t], act_b[t], logp_b[t], val_b[t] = obs, masks, a, logp, v
-            o, r, term, trunc, m = env.step(a.cpu().numpy())
-            done = np.logical_or(term, trunc)
-            ret_acc = ret_acc * args.gamma + r
-            ret_rms.update(ret_acc)
-            ret_acc[done] = 0
-            rew_b[t] = torch.from_numpy(r / ret_rms.std).to(dev)
-            done_b[t] = torch.from_numpy(done.astype(np.float32)).to(dev)
-            obs = torch.from_numpy(o.copy()).to(dev)
-            masks = torch.from_numpy(m.copy()).to(dev)
-        steps += T * N
-        with torch.no_grad():
-            _, _, _, next_v = act(policy, obs, masks)
-            adv = torch.zeros_like(rew_b)
-            last = torch.zeros(N, device=dev)
-            for t in reversed(range(T)):
-                nv = next_v if t == T - 1 else val_b[t + 1]
-                nonterm = 1.0 - done_b[t]
-                delta = rew_b[t] + args.gamma * nv * nonterm - val_b[t]
-                last = delta + args.gamma * args.lam * nonterm * last
-                adv[t] = last
-            ret = adv + val_b
+                _, _, _, next_v = act(policy, obs, masks)
+                adv = torch.zeros_like(rew_b)
+                last = torch.zeros(N, device=dev)
+                for t in reversed(range(T)):
+                    nv = next_v if t == T - 1 else val_b[t + 1]
+                    nonterm = 1.0 - done_b[t]
+                    delta = rew_b[t] + args.gamma * nv * nonterm - val_b[t]
+                    last = delta + args.gamma * args.lam * nonterm * last
+                    adv[t] = last
+                ret = adv + val_b
 
-        policy.train()
-        B = T * N
-        fo, fm, fa = obs_b.reshape(B, -1), mask_b.reshape(B, -1), act_b.reshape(B, -1)
-        flp, fadv, fret, fval = logp_b.reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
-        mb = B // args.minibatches
-        for _ in range(args.epochs):
-            perm = torch.randperm(B, device=dev)
-            for k in range(args.minibatches):
-                idx = perm[k * mb:(k + 1) * mb]
-                _, newlogp, ent, v = act(policy, fo[idx], fm[idx], fa[idx])
-                ratio = (newlogp - flp[idx]).exp()
-                a_ = fadv[idx]
-                a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
-                pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - args.clip, 1 + args.clip)).mean()
-                v_clip = fval[idx] + (v - fval[idx]).clamp(-args.clip, args.clip)
-                vl = 0.5 * torch.max((v - fret[idx]) ** 2, (v_clip - fret[idx]) ** 2).mean()
-                loss = pg + args.vf_coef * vl - args.ent_coef * ent.mean()
-                opt.zero_grad()
-                loss.backward()
-                nn.utils.clip_grad_norm_(policy.parameters(), 0.5)
-                opt.step()
+            policy.train()
+            B = T * N
+            fo, fm, fa = obs_b.reshape(B, -1), mask_b.reshape(B, -1), act_b.reshape(B, -1)
+            flp, fadv, fret, fval = logp_b.reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
+            mb = B // args.minibatches
+            kls, clipfracs, gnorms = [], [], []
+            for _ in range(args.epochs):
+                perm = torch.randperm(B, device=dev)
+                for k in range(args.minibatches):
+                    idx = perm[k * mb:(k + 1) * mb]
+                    _, newlogp, ent, v = act(policy, fo[idx], fm[idx], fa[idx])
+                    ratio = (newlogp - flp[idx]).exp()
+                    a_ = fadv[idx]
+                    a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
+                    pg = torch.max(-a_ * ratio, -a_ * ratio.clamp(1 - args.clip, 1 + args.clip)).mean()
+                    v_clip = fval[idx] + (v - fval[idx]).clamp(-args.clip, args.clip)
+                    vl = 0.5 * torch.max((v - fret[idx]) ** 2, (v_clip - fret[idx]) ** 2).mean()
+                    loss = pg + args.vf_coef * vl - args.ent_coef * ent.mean()
+                    opt.zero_grad()
+                    loss.backward()
+                    gnorms.append(float(nn.utils.clip_grad_norm_(policy.parameters(), 0.5)))
+                    opt.step()
+                    with torch.no_grad():
+                        lr_ = newlogp - flp[idx]
+                        kls.append(float(((ratio - 1) - lr_).mean()))
+                        clipfracs.append(float(((ratio - 1).abs() > args.clip).float().mean()))
 
-        lg = env.log()
-        for k in agg:
-            if lg[k]["lives"] > 0:
-                agg[k].append(lg[k])
-        if it % 5 == 0:
-            def mean(key, who):
-                xs = agg[who][-20:]
-                w = sum(x["lives"] for x in xs)
-                return sum(x[key] * x["lives"] for x in xs) / w if w else float("nan")
-            sps = steps / (time.time() - t0)
-            row = [steps, int(sps), mean("score_per_min", "agents"), mean("score_per_min", "bots"),
-                   mean("peak_score", "agents"), mean("peak_score", "bots"), mean("level", "agents"),
-                   mean("kills", "agents"), mean("life_ticks", "agents"), mean("return", "agents"),
-                   pg.item(), vl.item(), ent.mean().item()]
-            writer.writerow(row)
-            log_f.flush()
-            print(f"{steps / 1e6:7.2f}M steps {sps:8,.0f}/s | score/min agent {row[2]:6.0f} bot {row[3]:6.0f} | "
-                  f"peak agent {row[4]:6.0f} bot {row[5]:6.0f} | lvl {row[6]:4.1f} | life {row[8] / 25:5.1f}s | "
-                  f"ent {row[12]:.2f}", flush=True)
-        if it % 100 == 0:
-            torch.save(policy.state_dict(), os.path.join(args.out, "policy.pt"))
-    torch.save(policy.state_dict(), os.path.join(args.out, "policy.pt"))
+            lg = env.log()
+            for k in agg:
+                if lg[k]["lives"] > 0:
+                    agg[k].append(lg[k])
+            if it % args.log_every == 0:
+                def mean(key, who):
+                    xs = agg[who][-20:]
+                    w = sum(x["lives"] for x in xs)
+                    return sum(x[key] * x["lives"] for x in xs) / w if w else float("nan")
+                now = time.time()
+                sps = (steps - s_log) / max(now - t_log, 1e-9)
+                t_log, s_log = now, steps
+                var_y = float(fret.var())
+                ev = float(1 - (fret - fval).var() / var_y) if var_y > 0 else float("nan")
+                with torch.no_grad():
+                    lg_, _ = policy(fo[:4096])
+                    head_ent = [float(torch.distributions.Categorical(logits=l).entropy().mean())
+                                for l in masked_logits(lg_, fm[:4096])]
+                m = {
+                    "game/score_per_min.agent": mean("score_per_min", "agents"),
+                    "game/score_per_min.scripted bot": mean("score_per_min", "bots"),
+                    "game/peak_score.agent": mean("peak_score", "agents"),
+                    "game/peak_score.scripted bot": mean("peak_score", "bots"),
+                    "game/level_at_death.agent": mean("level", "agents"),
+                    "game/level_at_death.scripted bot": mean("level", "bots"),
+                    "game/life_seconds.agent": mean("life_ticks", "agents") / 25,
+                    "game/life_seconds.scripted bot": mean("life_ticks", "bots") / 25,
+                    "game/kills_per_life.agent": mean("kills", "agents"),
+                    "game/kills_per_life.scripted bot": mean("kills", "bots"),
+                    "game/return_per_life": mean("return", "agents"),
+                    "ppo/approx_kl": float(np.mean(kls)),
+                    "ppo/clip_fraction": float(np.mean(clipfracs)),
+                    "ppo/explained_variance": ev,
+                    "ppo/policy_loss": pg.item(),
+                    "ppo/value_loss": vl.item(),
+                    "ppo/grad_norm": float(np.mean(gnorms)),
+                    "ppo/learning_rate": opt.param_groups[0]["lr"],
+                    "ppo/value_estimate": float(fval.mean()),
+                    "ppo/reward_scale": ret_rms.std,
+                    "entropy/total": ent.mean().item(),
+                    "perf/steps_per_second": sps,
+                }
+                for hname, he in zip(ds.HEAD_NAMES, head_ent):
+                    m[f"entropy/by_head.{hname}"] = he
+                run.metrics(steps, m)
+                print(f"{steps / 1e6:7.2f}M steps {sps:8,.0f}/s | score/min agent {m['game/score_per_min.agent']:6.0f} "
+                      f"bot {m['game/score_per_min.scripted bot']:6.0f} | lvl {m['game/level_at_death.agent']:4.1f} | "
+                      f"life {m['game/life_seconds.agent']:5.1f}s | kl {m['ppo/approx_kl']:.4f} | "
+                      f"ent {m['entropy/total']:.2f}", flush=True)
+            if steps >= next_ckpt:
+                run.checkpoint(steps, policy.state_dict())
+                next_ckpt += args.ckpt_every
+    except KeyboardInterrupt:
+        print("stopping: saving a final checkpoint")
+        run.checkpoint(steps, policy.state_dict())
+        run.finish("stopped")
+        return
+    run.checkpoint(steps, policy.state_dict())
+    run.finish("finished")
     print("saved", os.path.join(args.out, "policy.pt"))
 
 
