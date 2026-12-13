@@ -19,8 +19,8 @@ import os
 import numpy as np
 import torch
 
-from . import MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions, step_many
-from .policy import Policy, masked_logits
+from . import ACTION_DIMS, MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions, step_many
+from .policy import Policy, act, masked_logits
 
 # Reward used everywhere, so value estimates carry over between arena types:
 # change in log(1 + score/100), a death that costs the log score lost plus 0.5,
@@ -282,6 +282,34 @@ class OpponentPool:
                 logits = masked_logits([l.float() for l in logits], torch.from_numpy(masks[rows]).to(self.device))
                 a = torch.stack([torch.distributions.Categorical(logits=l).sample() for l in logits], 1)
             out[rows] = a.cpu().numpy()
+
+
+def _pool_act_t(self, obs, masks, past_rows, past_arena, out, amp=None):
+    """As act(), but everything stays on the training device: obs and masks are tensors for all
+    rows, past_rows / past_arena are index tensors, and actions are written into the tensor `out`."""
+    if len(past_rows) == 0:
+        return
+    if not self.active:
+        dims = torch.tensor(ACTION_DIMS, device=out.device)
+        a = (torch.rand((len(past_rows), N_HEADS), device=out.device) * dims).long()
+        a[:, 5:] = 0                      # no stat or upgrade choices from a random opponent
+        out[past_rows] = a
+        return
+    slot = past_arena % len(self.active)
+    for k, (_, pol) in enumerate(self.active):
+        rows = past_rows[slot == k]
+        if len(rows) == 0:
+            continue
+        with torch.no_grad():
+            if amp is not None:
+                with amp:
+                    a = act(pol, obs[rows], masks[rows])[0]
+            else:
+                a = act(pol, obs[rows], masks[rows])[0]
+        out[rows] = a
+
+
+OpponentPool.act_t = _pool_act_t
 
 
 def new_actions(n_rows):
