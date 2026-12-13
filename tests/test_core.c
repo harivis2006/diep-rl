@@ -238,7 +238,7 @@ static void force_random_tanks(Env *e, Rng *r) {
 }
 
 static void test_fuzz(long total_steps) {
-    Rng r = {{0}, 0}; /* rng_seed leaves .parity alone; left unset it could pin every rng_f() draw to 0.5 */
+    Rng r;
     rng_seed(&r, 2026);
     long done = 0, seen[N_KINDS] = {0};
     int runs = 0;

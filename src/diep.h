@@ -118,6 +118,7 @@ typedef struct { uint32_t s[4]; int parity; } Rng;
 static inline uint32_t rotl32(uint32_t x, int k) { return (x << k) | (x >> (32 - k)); }
 
 static inline void rng_seed(Rng *r, uint64_t seed) {
+    r->parity = 0; /* callers that want parity mode set it after seeding */
     for (int i = 0; i < 4; i++) {
         seed += 0x9E3779B97F4A7C15ull;
         uint64_t z = seed;
