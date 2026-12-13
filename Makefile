@@ -30,9 +30,10 @@ all: $(LIB) build/bench build/viewer build/trace_c build/test_core
 build:
 	mkdir -p build
 
-src/tankdefs.h: tools/gen_tankdefs.py
+# src/tankdefs.h is checked in; `make tankdefs` regenerates it from diepcustom
+tankdefs:
 	@test -f $(TANKDEFS_JSON) || (echo "need $(TANKDEFS_JSON) (clone diepcustom) to regenerate tankdefs.h" && false)
-	python3 tools/gen_tankdefs.py $(TANKDEFS_JSON) > $@
+	python3 tools/gen_tankdefs.py $(TANKDEFS_JSON) > src/tankdefs.h
 
 $(LIB): src/vecenv.c $(HDRS) | build
 	$(CC) $(CFLAGS) -O3 $(SHARED) -o $@ src/vecenv.c -lm -lpthread
@@ -72,4 +73,4 @@ serve: $(LIB)
 clean:
 	rm -rf build
 
-.PHONY: all test parity parity-double bench clean serve
+.PHONY: tankdefs all test parity parity-double bench clean serve

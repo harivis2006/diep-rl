@@ -83,7 +83,7 @@ make bench
 PYTHONPATH=python python python/record.py --policy runs/<run>/policy.pt --arena small_ffa --out build/game.rpl
 ```
 
-`src/tankdefs.h` is generated from diepcustom's `TankDefinitions.json` by `tools/gen_tankdefs.py`; it is checked in, so diepcustom is only needed to regenerate it or run parity.
+`src/tankdefs.h` is generated from diepcustom's `TankDefinitions.json` by `tools/gen_tankdefs.py` (`make tankdefs`); it is checked in, so diepcustom is only needed to regenerate it or run parity.
 
 ## Layout
 
