@@ -295,18 +295,40 @@ def _pool_act_t(self, obs, masks, past_rows, past_arena, out, amp=None):
         a[:, 5:] = 0                      # no stat or upgrade choices from a random opponent
         out[past_rows] = a
         return
-    slot = past_arena % len(self.active)
-    for k, (_, pol) in enumerate(self.active):
-        rows = past_rows[slot == k]
-        if len(rows) == 0:
-            continue
-        with torch.no_grad():
-            if amp is not None:
-                with amp:
-                    a = act(pol, obs[rows], masks[rows])[0]
-            else:
-                a = act(pol, obs[rows], masks[rows])[0]
-        out[rows] = a
+    # One batched pass for all active past selves: their weights are stacked and the network is
+    # vmapped over them, with each one's rows padded to the same count.
+    key = (id(past_rows), tuple(st for st, _ in self.active))
+    if getattr(self, "_batch_key", None) != key:
+        from torch.func import stack_module_state
+        K = len(self.active)
+        slot = past_arena % K
+        groups = [past_rows[slot == k] for k in range(K)]
+        M = max(len(g) for g in groups)
+        idx = torch.zeros((K, M), dtype=torch.long, device=out.device)
+        valid = torch.zeros((K, M), dtype=torch.bool, device=out.device)
+        for k, g in enumerate(groups):
+            idx[k, :len(g)] = g
+            idx[k, len(g):] = past_rows[0]
+            valid[k, :len(g)] = True
+        params, buffers = stack_module_state([pol for _, pol in self.active])
+        self._batch = (idx, valid, params, buffers, self.active[0][1])
+        self._batch_key = key
+    idx, valid, params, buffers, base = self._batch
+    from torch.func import functional_call, vmap
+    K, M = idx.shape
+    with torch.no_grad():
+        def run():
+            return vmap(lambda p, b, x: functional_call(base, (p, b), (x,)))(params, buffers, obs[idx])
+        if amp is not None:
+            with amp:
+                logits, _ = run()
+        else:
+            logits, _ = run()
+        logits = masked_logits([l.float().reshape(K * M, -1) for l in logits], masks[idx].reshape(K * M, -1))
+        a = torch.stack([(torch.log_softmax(l, -1) - torch.log(-torch.log(torch.rand_like(l).clamp_min(1e-20)))).argmax(-1)
+                         for l in logits], 1)
+    v = valid.reshape(-1)
+    out[idx.reshape(-1)[v]] = a[v]
 
 
 OpponentPool.act_t = _pool_act_t
