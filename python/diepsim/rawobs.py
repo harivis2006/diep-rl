@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from . import (ACTION_DIMS, VIEW_HALF_H, VIEW_HALF_W, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
+from . import (ACTION_DIMS, BULLET_KINDS, DRONE_KINDS, VIEW_HALF_H, VIEW_HALF_W, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
                SHAPE_F, TANK_F, tank_table)
 
 E = {c: i for i, c in enumerate(ENT_COLS)}
@@ -21,6 +21,7 @@ P = {c: i for i, c in enumerate(PL_COLS)}
 _TANKS = tank_table()
 REGEN_BOOST_TICKS = 750
 K_TANK, K_BULLET, K_TRAP, K_DRONE, K_SHAPE = 1, 2, 3, 4, 5
+DRONE_BARRELS = (2, 3, 4, 5)  # barrel types that make drones, swarms, claimed squares, minions
 
 
 def _tank(tid):
@@ -102,8 +103,9 @@ def build_obs(ents, players, pi, tick, half, max_ticks=0):
         q[5] = c[E["size"]] / 100.0; q[6] = c[E["health"]] / c[E["max_health"]]; q[7] = c[E["max_health"]] / 500.0
         q[8] = (cp[P["level"]] if cp is not None else 1) / 45.0
         q[9] = math.cos(c[E["angle"]]); q[10] = math.sin(c[E["angle"]])
-        q[11] = c[E["opacity"]]; q[12] = c[E["dmg"]] / 20.0; q[13] = len(cd["barrels"]) / 8.0
-        q[14] = float(any(b["type"] == 2 for b in cd["barrels"])); q[15] = 1.0
+        q[11] = c[E["opacity"]]; q[12] = c[E["dmg"]] / 20.0
+        q[13] = (len(cd["barrels"]) + (cd["turrets"]["count"] if cd["turrets"] else 0)) / 8.0
+        q[14] = float(any(b["type"] in DRONE_BARRELS for b in cd["barrels"])); q[15] = 1.0
     off += K_TANKS * TANK_F
     proj = vis & (kind != K_TANK) & (kind != K_SHAPE) & (ents[:, E["team"]] != t[E["team"]])
     for i, j in enumerate(nearest(proj, K_PROJ)):
@@ -112,7 +114,8 @@ def build_obs(ents, players, pi, tick, half, max_ticks=0):
         q[0] = (c[E["x"]] - x) / 1000.0; q[1] = (c[E["y"]] - y) / 1000.0; q[2] = math.sqrt(d2[j]) / 2000.0
         q[3] = (c[E["vx"]] - vx) / 20.0; q[4] = (c[E["vy"]] - vy) / 20.0
         q[5] = c[E["size"]] / 50.0; q[6] = c[E["dmg"]] / 50.0; q[7] = c[E["health"]] / 50.0
-        q[8] = c[E["kind"]] == K_BULLET; q[9] = c[E["kind"]] == K_TRAP; q[10] = c[E["kind"]] == K_DRONE; q[11] = 1.0
+        q[8] = c[E["kind"]] in BULLET_KINDS; q[9] = c[E["kind"]] == K_TRAP; q[10] = c[E["kind"]] in DRONE_KINDS
+        q[11] = 1.0
     off += K_PROJ * PROJ_F
     for i, j in enumerate(nearest(vis & (kind == K_SHAPE), K_SHAPES)):
         c = ents[j]

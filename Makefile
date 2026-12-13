@@ -1,5 +1,6 @@
 # diepsim build. `make` builds everything; `make test` runs the C tests;
-# `make parity DIEPCUSTOM=../refs/diepcustom` compares against diepcustom.
+# `make parity DIEPCUSTOM=../refs/diepcustom` compares against diepcustom
+# (`make parity-double` does it with a double-precision build of the C core).
 CC ?= cc
 CFLAGS ?= -O2 -Wall -Wextra -Wno-unused-function
 UNAME := $(shell uname)
@@ -54,7 +55,11 @@ test: build/test_core
 	PYTHONPATH=python:. $(PYTHON) tests/test_app.py
 
 parity: build/trace_c
-	python3 parity/run_parity.py $(DIEPCUSTOM)
+	python3 parity/run_parity.py "$(DIEPCUSTOM)"
+
+# the same scenarios against a double-precision build of the C core (logic without float32 rounding)
+parity-double: | build
+	python3 parity/run_parity.py "$(DIEPCUSTOM)" --double
 
 bench: build/bench
 	./build/bench 5 6000 80 8 0
@@ -67,4 +72,4 @@ serve: $(LIB)
 clean:
 	rm -rf build
 
-.PHONY: all test parity bench clean serve
+.PHONY: all test parity parity-double bench clean serve

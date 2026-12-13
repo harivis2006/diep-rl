@@ -20,6 +20,11 @@ Module._resolveFilename = function (request: string, parent: any, ...rest: any[]
     return origResolve.call(this, request, parent, ...rest);
 };
 
+// entity kind numbers as in src/diep.h (K_*)
+const PROJECTILE_KINDS: Record<string, number> = {
+    Bullet: 2, Trap: 3, Drone: 4, Swarm: 6, NecromancerSquare: 7, Minion: 8, Rocket: 9, Skimmer: 10,
+};
+
 const src = path.resolve(process.argv[2]);
 const scenarios = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
 
@@ -108,16 +113,17 @@ async function main() {
                 let kind = 0;
                 if (TankBody.isTank(e)) kind = 1;
                 else if (AbstractShape.isShape(e)) kind = 5;
-                else if (e.constructor.name === "Bullet") kind = 2;
-                else if (e.constructor.name === "Trap") kind = 3;
-                else if (e.constructor.name === "Drone") kind = 4;
-                else continue;
+                else kind = PROJECTILE_KINDS[e.constructor.name] || 0;
+                if (!kind) continue;
                 if (!keys.has(e)) keys.set(e, keys.size);
                 const p = e.positionData.values, ph = e.physicsData.values;
                 rows.push([keys.get(e), kind, p.x, p.y, e.velocity.x, e.velocity.y,
                     e.healthData ? e.healthData.values.health : 0, ph.size, e.deletionAnimation ? 1 : 0]);
             }
-            const players = tanks.map((tk: any) => [tk.cameraEntity.cameraData.values.score, tk.cameraEntity.cameraData.values.level]);
+            // third entry: world angles of the tank's auto turrets while it is alive
+            const players = tanks.map((tk: any) => [tk.cameraEntity.cameraData.values.score, tk.cameraEntity.cameraData.values.level,
+                tk.hash === 0 || tk.deletionAnimation ? [] :
+                    tk.children.filter((c: any) => c.constructor.name === "AutoTurret").map((c: any) => c.positionData.values.angle)]);
             out.push(JSON.stringify({ t, rows, players }));
         }
         all.push(JSON.stringify({ scenario: sc.name, ticks: out.length }), ...out);

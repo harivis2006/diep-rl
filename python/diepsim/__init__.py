@@ -74,6 +74,8 @@ def _load():
     lib.vec_player_upgrade_tank.argtypes = [P, I, I, I]
     lib.diep_tank_info.argtypes = [I, P]
     lib.diep_barrel_info.argtypes = [I, I, P]
+    lib.diep_turret_info.argtypes = [I, P]
+    lib.diep_projectile_barrel_info.argtypes = [I, P]
     lib.diep_level_score.argtypes = [I]
     lib.diep_level_score.restype = Fl
     lib.diep_view_half_w.restype = Fl
@@ -110,18 +112,37 @@ PL_COLS = (["active", "is_agent", "bot_kind", "ent", "tank", "level", "score", "
            + [f"stat{i}" for i in range(8)] + [f"lim{i}" for i in range(8)]
            + ["move_speed", "reload_time", "fov", "scale", "mx", "my", "fire", "repel", "cam_x", "cam_y", "zoomed",
               "kills", "life_ticks", "shoot_pos0", "shoot_reload0", "drones", "max_drones", "spawn_tick",
-              "mvx", "mvy", "ep_return", "peak_score", "dmg_dealt", "dmg_taken"])
-KINDS = ["none", "tank", "bullet", "trap", "drone", "shape"]
+              "mvx", "mvy", "ep_return", "peak_score", "dmg_dealt", "dmg_taken",
+              # auto turrets (see tank_table()[id]["turrets"]): how many, the angle of the ring the
+              # Auto 3/5 turrets sit on, and the world angle each turret barrel points at
+              "n_turrets", "turret_rot"] + [f"turret_angle{i}" for i in range(5)])
+MAX_TURRETS = 5
+# entity kinds; swarm drones, claimed (Necromancer) squares and minions behave like drones,
+# rockets and skimmers like bullets that carry barrels of their own (see projectile_barrels())
+KINDS = ["none", "tank", "bullet", "trap", "drone", "shape", "swarm", "necro_square", "minion", "rocket", "skimmer"]
+assert len(KINDS) == _lib.diep_n_kinds()
+DRONE_KINDS = (4, 6, 7, 8)
+BULLET_KINDS = (2, 9, 10)
+# barrel types in tank_table(): what a barrel fires
+BARREL_TYPES = ["bullet", "trap", "drone", "swarm", "necro_square", "minion", "rocket", "skimmer"]
 SHAPES = ["square", "triangle", "pentagon", "alpha_pentagon", "crasher_small", "crasher_large"]
 STAT_NAMES = ["Movement Speed", "Reload", "Bullet Damage", "Bullet Penetration", "Bullet Speed", "Body Damage",
               "Max Health", "Health Regen"]
 
 
 def tank_table():
-    """Tank and barrel geometry for drawing: a list indexed by tank id."""
+    """Tank and barrel geometry for drawing: a list indexed by tank id.
+
+    A tank with auto turrets has "turrets": count, ring (True for Auto 3/5), offset, base_size,
+    barrel_size, barrel_width. Turret i is centred on the body, or for ring turrets at
+    offset * body radius from it in direction 2*pi*i/count + turret_rot. Its base is a circle of
+    radius base_size * scale and its barrel (barrel_size by barrel_width, times scale) points
+    along turret_angle<i>; turret_rot, turret_angle<i> and scale are player columns (PL_COLS).
+    """
     out = []
     buf = (ctypes.c_float * 16)()
     bb = (ctypes.c_float * 8)()
+    tb = (ctypes.c_float * 6)()
     for i in range(_lib.diep_n_tank_ids()):
         _lib.diep_tank_info(i, buf)
         v = list(buf)
@@ -132,9 +153,28 @@ def tank_table():
         for b in range(int(v[14])):
             _lib.diep_barrel_info(i, b, bb)
             barrels.append(dict(angle=bb[0], offset=bb[1], distance=bb[2], size=bb[3], width=bb[4], type=int(bb[5])))
+        _lib.diep_turret_info(i, tb)
+        turrets = dict(count=int(tb[0]), ring=bool(tb[1]), offset=tb[2], base_size=tb[3], barrel_size=tb[4],
+                       barrel_width=tb[5]) if tb[0] else None
         out.append(dict(id=i, name=TANK_NAMES[i], supported=bool(v[1]), level_req=int(v[2]),
                         upgrades=[int(u) for u in v[4:4 + int(v[3])]], field_factor=v[12], sides=int(v[13]),
-                        base_size=v[15], barrels=barrels))
+                        base_size=v[15], barrels=barrels, turrets=turrets))
+    return out
+
+
+def projectile_barrels():
+    """Barrels drawn on minions, rockets and skimmers, keyed by kind name.
+
+    Each barrel starts at the projectile's centre and points along the entity's angle + "angle".
+    Its length is size * r / 50 for a projectile of radius r; its width is width * r / 50 when
+    width_scales is set and width otherwise.
+    """
+    out = {}
+    buf = (ctypes.c_float * 6)()
+    for kind, name in enumerate(KINDS):
+        n = _lib.diep_projectile_barrel_info(kind, buf)
+        if n:
+            out[name] = [dict(angle=buf[4 + k], size=buf[1], width=buf[2], width_scales=bool(buf[3])) for k in range(n)]
     return out
 
 

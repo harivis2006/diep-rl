@@ -5,24 +5,30 @@ Usage: python3 tools/gen_tankdefs.py <TankDefinitions.json> > src/tankdefs.h
 The JSON is the reverse-engineered classic diep.io tank table as shipped by
 diepcustom (src/Const/TankDefinitions.json). Only numbers are read; no code
 is copied. A tank is marked supported when every mechanic it needs exists in
-this simulator (bullets, traps, drones, invisibility, zoom, smasher-style
-cosmetic addons). Unsupported tanks are left in the table but are never
-offered as upgrades.
+this simulator (bullets, traps, drones, swarms, claimed squares, minions,
+rockets, skimmers, auto turrets, invisibility, zoom, cosmetic addons).
+Unsupported tanks (arena closer, mothership, dominators) are left in the table
+but are never offered as upgrades.
 """
 import json
 import sys
 
-BTYPE = {"bullet": 0, "trap": 1, "drone": 2}
-OK_ADDONS = {None, "pronounced", "smasher", "spike", "landmine", "weirdspike"}
+BTYPE = {"bullet": 0, "trap": 1, "drone": 2, "swarm": 3, "necrodrone": 4, "minion": 5, "rocket": 6, "skimmer": 7}
+# post addons: cosmetic ones, and auto turrets as (turret count, mounted on the rotating ring)
+AUTO = {"autoturret": (1, 0), "autosmasher": (1, 0), "auto3": (3, 1), "auto5": (5, 1)}
+OK_ADDONS = {None, "pronounced", "smasher", "spike", "landmine", "weirdspike"} | set(AUTO)
+OK_PRE_ADDONS = {None, "launcher"}  # cosmetic
+# Tanks that became playable after the first release. They are listed after a
+# tank's other upgrade options, so the upgrade action indices that existed
+# before keep their meaning for trained policies.
+LATE = {17, 39, 40, 41, 44, 48, 50, 52, 54, 55}
 NOT_PLAYABLE = {16, 27, 45, 46, 47}  # arena closer, mothership, dominators
 
 
 def supported(t):
     if t["id"] in NOT_PLAYABLE:
         return False
-    if t.get("preAddon") or t.get("postAddon") not in OK_ADDONS:
-        return False
-    if t["flags"].get("canClaimSquares"):
+    if t.get("preAddon") not in OK_PRE_ADDONS or t.get("postAddon") not in OK_ADDONS:
         return False
     # trapLauncher is a cosmetic barrel addon
     return all(b["bullet"]["type"] in BTYPE and b.get("addon") in (None, "trapLauncher")
@@ -77,17 +83,18 @@ def main():
             w("  {0},")
             continue
         ups = [u for u in t["upgrades"] if sup.get(u)]
+        ups = [u for u in ups if u not in LATE] + [u for u in ups if u in LATE]
         ups_s = ",".join(str(u) for u in ups) or "0"
         stats = ",".join(str(s["max"]) for s in t["stats"])
         fl = t["flags"]
-        w('  {"%s", %d, %d, %d, {%s}, %s,%s,%s,%s,%s, %d, %d,%d, %s,%s,%s, {%s}, %d, %d, %d},' % (
+        w('  {"%s", %d, %d, %d, {%s}, %s,%s,%s,%s,%s, %d, %d,%d, %s,%s,%s, {%s}, %d, %d, %d, %d, %d, %d},' % (
             t["name"].replace('"', ''), 1, t["levelRequirement"], len(ups), ups_s,
             f(t["fieldFactor"]), f(t["absorbtionFactor"]), f(t["speed"]),
             f(t["maxHealth"]), f(t.get("bodyDamage", 0) or 0), t["sides"],
             int(bool(fl.get("invisibility"))), int(bool(fl.get("zoomAbility"))),
             f(t.get("visibilityRateShooting", 0.23)), f(t.get("visibilityRateMoving", 0.08)),
             f(t.get("invisibilityRate", 0.03)), stats, len(t["barrels"]), starts[tid],
-            int(sup[tid])))
+            int(sup[tid]), *AUTO.get(t.get("postAddon"), (0, 0)), int(bool(fl.get("canClaimSquares")))))
     w("};")
     print("\n".join(out))
 

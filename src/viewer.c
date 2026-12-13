@@ -63,6 +63,16 @@ static void draw_world(Env *e, int follow, int show_fov) {
             Color c = team_color(t->player);
             if (t->flashing && (e->tick / 3) % 2) c = ColorBrightness(c, 0.4f);
             draw_poly(t->x, t->y, d->sides == 4 ? 4 : 1, t->size, t->angle + (d->sides == 4 ? D_PI / 4 : 0), Fade(c, a));
+            if (p->ent == i) {
+                /* auto turrets sit on top of the body */
+                const BarrelDef *td = turret_def(d);
+                for (int k = 0; k < d->n_auto && k < MAX_TURRETS; k++) {
+                    float wx, wy, mount, ang = e->turrets[t->player][k].angle;
+                    turret_world_pos(e, t, d, t->player, k, &wx, &wy, &mount);
+                    draw_barrel(wx, wy, ang, td->size * p->scale, td->width * p->scale, Fade((Color){153, 153, 153, 255}, a));
+                    DrawCircleV((Vector2){wx, wy}, TURRET_BASE_SIZE * p->scale, Fade((Color){153, 153, 153, 255}, a));
+                }
+            }
             if (t->health < t->max_health && t->death_frame < 0) {
                 float w = t->size * 2;
                 DrawRectangle((int)(t->x - w / 2), (int)(t->y + t->size + 10), (int)w, 8, DARKGRAY);
@@ -71,7 +81,15 @@ static void draw_world(Env *e, int follow, int show_fov) {
             DrawText(TextFormat("%s L%d", d->name, p->level), (int)(t->x - 60), (int)(t->y - t->size - 34), 22, Fade(BLACK, a));
         } else {
             Color c = Fade(team_color(t->player >= 0 ? t->player : 0), a);
-            if (t->kind == K_DRONE) draw_poly(t->x, t->y, 3, t->size, t->angle, c);
+            if (HAS_SUB_BARRELS(t->kind)) {
+                /* minions, rockets and skimmers carry barrels */
+                const BarrelDef *sd = t->kind == K_MINION ? &MINION_BARREL : t->kind == K_ROCKET ? &ROCKET_BARREL : &SKIMMER_BARREL;
+                float sf = t->size / 50.0f, w = t->kind == K_MINION ? sd->width * sf : sd->width;
+                draw_barrel(t->x, t->y, t->angle + sd->angle, sd->size * sf, w, Fade((Color){153, 153, 153, 255}, a));
+                if (t->kind == K_SKIMMER) draw_barrel(t->x, t->y, t->angle + D_PI, sd->size * sf, w, Fade((Color){153, 153, 153, 255}, a));
+            }
+            if (t->kind == K_DRONE || t->kind == K_SWARM) draw_poly(t->x, t->y, 3, t->size, t->angle, c);
+            else if (t->kind == K_NECRO) draw_poly(t->x, t->y, 4, t->size, t->angle, c);
             else if (t->kind == K_TRAP) draw_poly(t->x, t->y, 3, t->size, t->angle, c);
             else draw_poly(t->x, t->y, 1, t->size, 0, c);
         }

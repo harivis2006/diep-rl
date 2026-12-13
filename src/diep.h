@@ -10,8 +10,11 @@
  *   2. resolve every colliding pair: knockback, then damage
  *   3. arena step: refill shapes, respawn dead players
  *   4. for each entity in id order: physics (move, friction, regen), then
- *      behaviour (aim, shoot, AI-driven movement, lifetime, death animation)
- *   5. AI step for drones and crashers (target selection, used next tick)
+ *      behaviour (aim, shoot, AI-driven movement, lifetime, death animation).
+ *      A tank ticks its barrels, then its auto turrets; rockets, skimmers and
+ *      minions tick their own barrels inside their tick.
+ *   5. AI step for drones, minions, crashers and auto turrets (target
+ *      selection and aim, used next tick)
  */
 #pragma once
 #include <math.h>
@@ -42,7 +45,7 @@ enum { ST_MOVE, ST_RELOAD, ST_BDMG, ST_BPEN, ST_BSPD, ST_BODY, ST_HP, ST_REGEN }
 
 typedef struct {
     float angle, offset, distance, size, width, delay, reload, recoil;
-    uint8_t btype; /* 0 bullet, 1 trap, 2 drone, 255 unsupported */
+    uint8_t btype; /* BT_*: 0 bullet, 1 trap, 2 drone, 3 swarm, 4 claimed square, 5 minion, 6 rocket, 7 skimmer */
     int8_t drone_count;
     uint8_t can_control, force_fire;
     float b_size_ratio, b_health, b_damage, b_speed, b_scatter, b_life, b_absorb;
@@ -56,7 +59,12 @@ typedef struct {
     float vis_shoot, vis_move, invis_rate;
     int stat_max[N_STATS];
     int n_barrels, barrel_start, supported;
+    int n_auto, auto_ring; /* auto turrets: count, and 1 when they sit on the rotating ring (Auto 3/5) */
+    int claim_squares;     /* Necromancer */
 } TankDef;
+
+enum { BT_BULLET, BT_TRAP, BT_DRONE, BT_SWARM, BT_NECRO, BT_MINION, BT_ROCKET, BT_SKIMMER };
+#define MAX_TURRETS 5
 
 #include "tankdefs.h"
 
@@ -136,7 +144,12 @@ static inline float rng_f(Rng *r) {
 /* Entities                                                            */
 /* ------------------------------------------------------------------ */
 
-enum { K_NONE = 0, K_TANK, K_BULLET, K_TRAP, K_DRONE, K_SHAPE };
+enum { K_NONE = 0, K_TANK, K_BULLET, K_TRAP, K_DRONE, K_SHAPE,
+       K_SWARM, K_NECRO, K_MINION, K_ROCKET, K_SKIMMER, N_KINDS };
+/* drones, swarm drones, claimed squares and minions share the drone behaviour */
+#define IS_DRONE(k) ((k) == K_DRONE || (k) == K_SWARM || (k) == K_NECRO || (k) == K_MINION)
+/* projectiles that carry their own barrels */
+#define HAS_SUB_BARRELS(k) ((k) >= K_MINION && (k) <= K_SKIMMER)
 enum { SH_SQUARE, SH_TRIANGLE, SH_PENTAGON, SH_ALPHA, SH_CRASHER_S, SH_CRASHER_L };
 
 #define F_NO_OWN_TEAM 1u     /* never collides with its own team */
@@ -152,7 +165,8 @@ typedef struct {
     uint8_t kind, shape, sides, flags;
     int8_t death_frame;   /* -1 alive; 5..1 dying */
     uint8_t use_pos_angle, ai_has_target, rest_cycle;
-    uint8_t flashing, shiny, can_control, pad;
+    uint8_t flashing, shiny, can_control;
+    uint8_t reserved;     /* free slot held for a barrel of a live rocket, skimmer or minion (see ent_reserve) */
     int16_t player;       /* owning player slot, -1 for shapes */
     int16_t barrel;       /* projectile: barrel index on its tank */
     int32_t target;       /* AI target ref (id | gen << 16), -1 none */
@@ -169,6 +183,13 @@ typedef struct {
     float orbit_angle, orbit_rate, rot_rate, shape_vel, turn_target, crash_speed;
     int32_t turning;
     float ai_mx, ai_my, ai_mvx, ai_mvy;
+    /* rockets, skimmers and minions: their own barrels' shoot cycle */
+    float sub_pos, sub_reload, sub_accel, spin;
+    int32_t sub_slot[2];  /* ids held for those barrels, -1 none */
+    uint8_t sub_fire;
+    /* tanks: drone kind and tick of the last target search around this tank that found nothing */
+    uint8_t ai_none_kind;
+    int32_t ai_none_tick;
 } Ent;
 
 static inline int ent_ref(const Ent *ents, int id) { return id | ((int)ents[id].gen << 16); }
@@ -200,6 +221,19 @@ typedef struct {
     int bot_target, bot_timer, bot_strafe;
     int manual;                 /* inputs are set directly (human play); actions are ignored */
 } Player;
+
+/* An auto turret mounted on a player's tank (Auto 3/5, Auto Gunner, Auto
+ * Trapper, Auto Smasher). Turrets are not entities; they live with the player. */
+typedef struct {
+    float angle;            /* world angle of the turret barrel */
+    float pos, reload;      /* shoot cycle */
+    float accel, aim_accel; /* bullet acceleration now, and the value the AI leads with (one tick behind) */
+    float passive;          /* idle rotation per tick */
+    float mx, my;           /* AI aim point */
+    int32_t target;         /* AI target ref, -1 none */
+    int16_t ai_hash;
+    uint8_t has_target, fire;
+} AutoTurret;
 
 /* ------------------------------------------------------------------ */
 /* Spatial grid                                                        */
@@ -239,6 +273,8 @@ typedef struct {
     int *shape_refs;
     Grid grid;
     int ai_hash_counter;
+    AutoTurret turrets[MAX_PLAYERS][MAX_TURRETS];
+    float turret_rot[MAX_PLAYERS]; /* angle of the ring Auto 3/5 turrets are mounted on */
     DiepLog log, bot_log;
     /* agent buffers (owned by caller) */
     float *obs;
@@ -281,7 +317,7 @@ static inline int stat_count(int level) {
 
 static int ent_alloc(Env *e) {
     for (int id = e->free_hint; id < e->cap; id++) {
-        if (e->ents[id].kind == K_NONE) {
+        if (e->ents[id].kind == K_NONE && !e->ents[id].reserved) {
             uint16_t gen = e->ents[id].gen + 1;
             memset(&e->ents[id], 0, sizeof(Ent));
             Ent *t = &e->ents[id];
@@ -301,6 +337,8 @@ static int ent_alloc(Env *e) {
             t->death_accel = 0.9f;
             t->opacity = 1.0f;
             t->last_dmg_tick = -1;
+            t->sub_slot[0] = t->sub_slot[1] = -1;
+            t->ai_none_tick = -1;
             e->free_hint = id + 1;
             if (id > e->last_id) e->last_id = id;
             return id;
@@ -310,9 +348,31 @@ static int ent_alloc(Env *e) {
 }
 
 static void ent_free(Env *e, int id) {
+    for (int k = 0; k < 2; k++) {
+        int s = e->ents[id].sub_slot[k];
+        if (s < 0) continue;
+        e->ents[s].reserved = 0;
+        if (s < e->free_hint) e->free_hint = s;
+    }
     e->ents[id].kind = K_NONE;
     if (id < e->free_hint) e->free_hint = id;
     while (e->last_id >= 0 && e->ents[e->last_id].kind == K_NONE) e->last_id--;
+}
+
+/* In the reference a barrel is an entity too. Tank barrels are created with
+ * the tank and do not matter here, but a rocket, skimmer or minion takes the
+ * next free ids for its barrels when it is fired and gives them back when it
+ * dies. Bullets take the lowest free id, and a bullet whose id is above its
+ * shooter's is ticked once more in the tick it is fired, so those ids are held
+ * here as well to keep the same order. A held slot stays K_NONE. */
+static void ent_reserve(Env *e, int owner, int k) {
+    for (int id = e->free_hint; id < e->cap; id++) {
+        if (e->ents[id].kind == K_NONE && !e->ents[id].reserved) {
+            e->ents[id].reserved = 1;
+            e->ents[owner].sub_slot[k] = id;
+            return;
+        }
+    }
 }
 
 static inline Ent *ref_get(Env *e, int ref) {
@@ -462,6 +522,41 @@ static void player_set_fov(Player *p) {
 
 static void kill_projectiles_of(Env *e, int tank_ref, int drones_only);
 
+/* Barrels that are not in the generated table (constants from the reference). */
+static const BarrelDef AUTO_TURRET = {0, 0, 0, 55.0f, 42.0f * 0.7f, 0.01f, 1.0f, 0.3f, BT_BULLET, -1, 0, 0,
+                                      1.0f, 1.0f, 0.3f, 1.2f, 1.0f, 1.0f, 1.0f};
+static const BarrelDef AUTO_TURRET_RING = {0, 0, 0, 55.0f, 42.0f * 0.7f, 0.01f, 1.0f, 0.3f, BT_BULLET, -1, 0, 0,
+                                           1.0f, 1.0f, 0.4f, 1.2f, 1.0f, 1.0f, 1.0f};
+static const BarrelDef MINION_BARREL = {0, 0, 0, 85.0f, 50.4f, 0, 1.0f, 1.0f, BT_BULLET, -1, 0, 0,
+                                        1.0f, 0.4f, 0.4f, 0.8f, 1.0f, 1.0f, 1.0f};
+static const BarrelDef ROCKET_BARREL = {D_PI, 0, 0, 70.0f, 36.0f, 0, 0.15f, 3.3f, BT_BULLET, -1, 0, 0,
+                                        1.0f, 0.3f, 0.6f, 1.5f, 5.0f, 0.1f, 1.0f};
+static const BarrelDef SKIMMER_BARREL = {0, 0, 0, 70.0f, 42.0f, 0, 0.35f, 0, BT_BULLET, -1, 0, 0,
+                                         1.0f, 0.3f, 0.6f, 1.1f, 1.0f, 0.25f, 1.0f};
+#define TURRET_RING_OFFSET 0.8f /* ring turrets sit at this fraction of the body radius */
+#define TURRET_BASE_SIZE 25.0f
+#define TURRET_VIEW 1700.0f
+
+static inline const BarrelDef *turret_def(const TankDef *d) { return d->auto_ring ? &AUTO_TURRET_RING : &AUTO_TURRET; }
+
+/* Auto turrets are rebuilt with the tank, like its barrels. */
+static void turrets_init(Env *e, Player *p) {
+    const TankDef *d = tdef(p->tank);
+    int pi = (int)(p - e->players);
+    e->turret_rot[pi] = 0;
+    for (int i = 0; i < d->n_auto && i < MAX_TURRETS; i++) {
+        AutoTurret *a = &e->turrets[pi][i];
+        memset(a, 0, sizeof *a);
+        a->target = -1;
+        a->ai_hash = (int16_t)(e->ai_hash_counter++ % 16384);
+        a->passive = rng_f(&e->rng) < 0.5f ? 0.01f : -0.01f;
+        if (d->auto_ring) a->passive = 0.01f;
+        a->pos = a->reload = p->reload_time; /* rescaled to the real reload on the first tick */
+        a->accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * turret_def(d)->b_speed;
+        a->aim_accel = 1.0f;
+    }
+}
+
 static void player_set_tank(Env *e, Player *p, int tank) {
     const TankDef *d = tdef(tank);
     Ent *t = &e->ents[p->ent];
@@ -489,6 +584,7 @@ static void player_set_tank(Env *e, Player *p, int tank) {
         p->shoot_reload[b] = rt;
         p->shoot_pos[b] = rt;
     }
+    turrets_init(e, p);
     player_set_fov(p);
     player_calc_stats(e, p);
 }
@@ -727,8 +823,8 @@ static void kill_projectiles_of(Env *e, int tank_ref, int drones_only) {
     for (int i = 0; i <= e->last_id; i++) {
         Ent *t = &e->ents[i];
         if (t->kind == K_NONE || t->tank_ref != tank_ref) continue;
-        if (drones_only && t->kind != K_DRONE) continue;
-        if (t->kind == K_DRONE) {
+        if (drones_only && !IS_DRONE(t->kind)) continue;
+        if (IS_DRONE(t->kind)) {
             /* barrel no longer exists: drone is removed via death animation */
             t->barrel = -1;
         }
@@ -740,7 +836,7 @@ static void barrel_shoot(Env *e, int tank_id, int b) {
     Ent *tk = &e->ents[tank_id];
     Player *p = &e->players[tk->player];
     const BarrelDef *bd = bdef(p->tank, b);
-    if (bd->btype > 2) return;
+    if (bd->btype == BT_NECRO || bd->btype > BT_SKIMMER) return; /* claimed squares are never fired */
     float scatter = (D_PI / 180.0f) * bd->b_scatter * (rng_f(&e->rng) - 0.5f) * 10.0f;
     float ang = bd->angle + scatter + tk->angle;
     add_vel(tk, ang + D_PI, bd->recoil * 2.0f);
@@ -789,7 +885,7 @@ static void barrel_shoot(Env *e, int tank_id, int b) {
         t->coll_end = t->life >> 3;
         t->life = ((int32_t)(600.0f * bd->b_life)) >> 3;
         t->angle = rng_f(&e->rng) * D_PI2;
-    } else if (bd->btype == 2) { /* drone */
+    } else if (bd->btype == BT_DRONE || bd->btype == BT_SWARM || bd->btype == BT_MINION) { /* drone */
         t->kind = K_DRONE;
         t->use_pos_angle = 1;
         t->can_control = bd->can_control;
@@ -805,7 +901,145 @@ static void barrel_shoot(Env *e, int tank_id, int b) {
         t->rest_cycle = 1;
         t->ai_hash = (int16_t)(e->ai_hash_counter++ % 16384);
         p->drone_count[b]++;
+        if (bd->btype == BT_SWARM) {
+            t->kind = K_SWARM;
+            t->flags |= F_ESCAPE_ARENA | F_NO_OWN_TEAM;
+        } else if (bd->btype == BT_MINION) {
+            t->kind = K_MINION;
+            t->use_pos_angle = 0;
+            t->sides = 1;
+            t->size *= 1.2f;
+            t->sub_reload = 1.0f;
+            t->sub_pos = t->sub_reload * MINION_BARREL.reload;
+            t->sub_accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * MINION_BARREL.b_speed;
+            ent_reserve(e, id, 0);
+        }
+    } else if (bd->btype == BT_ROCKET) {
+        t->kind = K_ROCKET;
+        t->life = (int32_t)ceilf(bd->b_life * 75.0f);
+        t->sub_reload = 1.0f;
+        t->sub_pos = t->sub_reload * ROCKET_BARREL.reload;
+        t->sub_accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * ROCKET_BARREL.b_speed;
+        ent_reserve(e, id, 0);
+    } else if (bd->btype == BT_SKIMMER) {
+        t->kind = K_SKIMMER;
+        t->life = (int32_t)ceilf(bd->b_life * 75.0f);
+        t->spin = p->repel ? -0.1f : 0.1f;
+        t->sub_fire = 1;
+        t->sub_reload = 15.0f;
+        t->sub_pos = t->sub_reload * SKIMMER_BARREL.reload;
+        t->sub_accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * SKIMMER_BARREL.b_speed;
+        ent_reserve(e, id, 0);
+        ent_reserve(e, id, 1);
     }
+}
+
+/* A plain bullet from a barrel that is not in the tank table: an auto turret,
+ * or the barrel of a rocket, skimmer or minion. The barrel sits at (sx, sy)
+ * and points along base_ang; recoil goes to entity recoil_id. Stats come from
+ * the owning player, kills are credited to the tank behind tank_ref. */
+static void shoot_bullet(Env *e, const BarrelDef *bd, int recoil_id, int tank_ref, int pi, float sx, float sy,
+                         float base_ang, float bsize, float bwidth, float accel) {
+    float scatter = (D_PI / 180.0f) * bd->b_scatter * (rng_f(&e->rng) - 0.5f) * 10.0f;
+    float ang = bd->angle + scatter + base_ang;
+    add_vel(&e->ents[recoil_id], ang + D_PI, bd->recoil * 2.0f);
+    int id = ent_alloc(e);
+    if (id < 0) return;
+    const Ent *src = &e->ents[recoil_id];
+    const Player *p = &e->players[pi];
+    Ent *t = &e->ents[id];
+    int bdmg = p->stats[ST_BDMG], bpen = p->stats[ST_BPEN];
+    t->kind = K_BULLET;
+    t->player = (int16_t)pi;
+    t->tank_ref = tank_ref;
+    t->team = src->team;
+    t->owner = ent_ref(e->ents, recoil_id);
+    t->sides = 1;
+    t->flags = F_NO_OWN_TEAM | F_ESCAPE_ARENA;
+    t->size = (bwidth / 2.0f) * bd->b_size_ratio;
+    t->absorb = bd->b_absorb;
+    t->push = ((7.0f / 3.0f) + bdmg) * bd->b_damage * bd->b_absorb;
+    t->base_accel = accel;
+    t->base_speed = accel + 30.0f - rng_f(&e->rng) * bd->b_scatter;
+    t->health = t->max_health = (1.5f * bpen + 2.0f) * bd->b_health;
+    t->dmg = (7.0f + bdmg * 3.0f) * bd->b_damage;
+    t->min_mult = 0.25f;
+    t->max_mult = 1.0f;
+    t->death_accel = 0.5f;
+    t->life = (int32_t)ceilf(bd->b_life * 75.0f);
+    t->spawn_tick = e->tick;
+    t->move_angle = ang;
+    t->x = sx + cosf(ang) * bsize;
+    t->y = sy + sinf(ang) * bsize;
+    t->angle = ang;
+}
+
+/* The barrels a rocket (one, pointing backwards), a skimmer (two, opposite)
+ * and a minion (one) carry. They share one shoot cycle per projectile. */
+static void sub_barrels_tick(Env *e, int id) {
+    Ent *t = &e->ents[id];
+    const BarrelDef *bd = t->kind == K_MINION ? &MINION_BARREL : t->kind == K_ROCKET ? &ROCKET_BARREL : &SKIMMER_BARREL;
+    float rt = t->sub_reload * bd->reload;
+    if (t->sub_pos >= rt && !t->sub_fire) { t->sub_pos = rt; return; }
+    if (t->sub_pos >= rt * (1.0f + bd->delay)) {
+        float sf = t->size / 50.0f;
+        /* rocket and skimmer barrels keep their unscaled width; a minion's scales with it */
+        float bwidth = t->kind == K_MINION ? bd->width * sf : bd->width;
+        shoot_bullet(e, bd, id, t->tank_ref, t->player, t->x, t->y, t->angle, bd->size * sf, bwidth, t->sub_accel);
+        if (t->kind == K_SKIMMER)
+            shoot_bullet(e, bd, id, t->tank_ref, t->player, t->x, t->y, t->angle + D_PI, bd->size * sf, bwidth, t->sub_accel);
+        t->sub_pos = rt * bd->delay;
+    }
+    t->sub_pos += 1.0f;
+}
+
+/* Necromancer: a square killed by the tank or its squares joins it as a drone. */
+static void necro_claim(Env *e, Player *p, Ent *tank, Ent *sq) {
+    const TankDef *d = tdef(p->tank);
+    int cand[MAX_BARRELS], n = 0;
+    int max = 11 + p->stats[ST_RELOAD];
+    for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++)
+        if (bdef(p->tank, b)->btype == BT_NECRO && p->drone_count[b] < max) cand[n++] = b;
+    if (!n) return;
+    int b = cand[(int)(rng_f(&e->rng) * n)];
+    const BarrelDef *bd = bdef(p->tank, b);
+    sq->death_frame = 0; /* the square itself is removed on its next tick */
+    int id = ent_alloc(e);
+    if (id < 0) return;
+    Ent *t = &e->ents[id];
+    int bdmg = p->stats[ST_BDMG], bpen = p->stats[ST_BPEN];
+    t->kind = K_NECRO;
+    t->player = tank->player;
+    t->barrel = (int16_t)b;
+    t->tank_ref = ent_ref(e->ents, (int)(tank - e->ents));
+    t->team = tank->team;
+    t->owner = t->tank_ref;
+    t->sides = sq->sides;
+    t->flags = F_ONLY_SAME_OWNER;
+    t->size = sq->size;
+    t->absorb = bd->b_absorb;
+    t->push = 4.0f;
+    t->base_accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * bd->b_speed;
+    (void)rng_f(&e->rng); /* the start speed is drawn, then dropped */
+    t->base_speed = 0;
+    t->health = t->max_health = (1.5f * bpen + 2.0f) * bd->b_health * (sq->dmg / 2.0f);
+    t->dmg = (7.0f + bdmg * 3.0f) * bd->b_damage * (sq->dmg / 2.0f);
+    t->min_mult = 1.0f;
+    t->max_mult = 4.0f;
+    t->death_accel = 1.0f;
+    t->life = INT32_MAX;
+    t->spawn_tick = e->tick;
+    t->move_angle = t->angle = sq->angle;
+    t->x = sq->x;
+    t->y = sq->y;
+    t->use_pos_angle = 1;
+    t->can_control = bd->can_control;
+    t->rest_cycle = 1;
+    t->score_reward = sq->score_reward;
+    /* the reference builds two AIs for a claimed square and uses the second */
+    e->ai_hash_counter++;
+    t->ai_hash = (int16_t)(e->ai_hash_counter++ % 16384);
+    p->drone_count[b]++;
 }
 
 static void barrels_tick(Env *e, int tank_id) {
@@ -815,7 +1049,7 @@ static void barrels_tick(Env *e, int tank_id) {
     for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++) {
         const BarrelDef *bd = bdef(p->tank, b);
         float rt = p->reload_time * bd->reload;
-        int always = bd->force_fire || bd->btype == 2;
+        int always = bd->force_fire || bd->btype == BT_DRONE || bd->btype == BT_MINION;
         float *pos = &p->shoot_pos[b];
         if (*pos >= rt) {
             if (!p->fire && !always) { *pos = rt; continue; }
@@ -827,6 +1061,75 @@ static void barrels_tick(Env *e, int tank_id) {
             *pos = rt * bd->delay;
         }
         *pos += 1.0f;
+    }
+}
+
+/* Ring turrets (Auto 3/5) only look at their own half of the plane. */
+static inline int turret_sees(float mount_ang, float wx, float wy, float tx, float ty) {
+    float da = norm_angle(atan2f(ty - wy, tx - wx) - mount_ang);
+    return da < D_PI / 2 || da > D_PI2 - D_PI / 2;
+}
+
+static inline void turret_world_pos(const Env *e, const Ent *tk, const TankDef *d, int pi, int i, float *wx, float *wy,
+                                    float *mount) {
+    *wx = tk->x;
+    *wy = tk->y;
+    *mount = 0;
+    if (d->auto_ring) {
+        *mount = D_PI2 * ((float)i / d->n_auto) + e->turret_rot[pi];
+        *wx += cosf(*mount) * tk->size * TURRET_RING_OFFSET;
+        *wy += sinf(*mount) * tk->size * TURRET_RING_OFFSET;
+    }
+}
+
+/* Auto turrets: aim (own AI, or the player's mouse on Auto 3/5 while a button
+ * is held), then run the turret barrel's shoot cycle. */
+static void turrets_tick(Env *e, int tank_id) {
+    Ent *tk = &e->ents[tank_id];
+    int pi = tk->player;
+    Player *p = &e->players[pi];
+    const TankDef *d = tdef(p->tank);
+    const BarrelDef *bd = turret_def(d);
+    if (d->auto_ring) {
+        e->turret_rot[pi] += 0.01f;
+        if (e->turret_rot[pi] > D_PI2) e->turret_rot[pi] -= D_PI2;
+    }
+    float rt = p->reload_time * bd->reload;
+    float accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * bd->b_speed;
+    for (int i = 0; i < d->n_auto && i < MAX_TURRETS; i++) {
+        AutoTurret *a = &e->turrets[pi][i];
+        float wx, wy, mount;
+        turret_world_pos(e, tk, d, pi, i, &wx, &wy, &mount);
+        if (d->auto_ring && !a->has_target) a->angle = mount;
+        if (a->has_target) a->passive = rng_f(&e->rng) < 0.5f ? 0.01f : -0.01f;
+        a->aim_accel = a->accel;
+        a->accel = accel;
+        if (rt != a->reload) {
+            a->pos *= rt / a->reload;
+            a->reload = rt;
+        }
+        int use_ai = !(d->auto_ring && (p->repel || p->fire));
+        if (!use_ai) {
+            float flip = p->repel ? -1.0f : 1.0f;
+            float dx = (p->mx - wx) * flip, dy = (p->my - wy) * flip;
+            if (!turret_sees(mount, wx, wy, wx + dx, wy + dy)) use_ai = 1;
+            else {
+                a->fire = 1;
+                a->angle = atan2f(dy, dx);
+            }
+        }
+        if (use_ai) {
+            if (!a->has_target) a->angle += a->passive;
+            else a->angle = atan2f(a->my - wy, a->mx - wx);
+        }
+        /* the turret barrel's shoot cycle */
+        if (a->pos >= rt && !a->fire) { a->pos = rt; continue; }
+        if (a->pos >= rt * (1.0f + bd->delay)) {
+            shoot_bullet(e, bd, tank_id, ent_ref(e->ents, tank_id), pi, wx, wy, a->angle, bd->size * p->scale,
+                         bd->width * p->scale, accel);
+            a->pos = rt * bd->delay;
+        }
+        a->pos += 1.0f;
     }
 }
 
@@ -941,6 +1244,8 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
                 kp->kills++;
                 kp->r_acc += e->cfg.w_kill;
             }
+            if (victim->kind == K_SHAPE && victim->shape == SH_SQUARE && tdef(kp->tank)->claim_squares)
+                necro_claim(e, kp, killer, victim);
         }
     }
     if (victim->kind == K_TANK) {
@@ -968,7 +1273,7 @@ static void ent_delete(Env *e, int id) {
             p->respawn_at = p->is_agent ? INT32_MAX : e->tick + 1;
         }
         kill_projectiles_of(e, ent_ref(e->ents, id), 1);
-    } else if (t->kind == K_DRONE && t->barrel >= 0) {
+    } else if (IS_DRONE(t->kind) && t->barrel >= 0) {
         Ent *tk = ref_get(e, t->tank_ref);
         if (tk) {
             Player *p = &e->players[tk->player];
@@ -1030,6 +1335,7 @@ static void tank_tick(Env *e, int id) {
     t = &e->ents[id];
     if (t->death_frame < 0) barrels_tick(e, id);
     t = &e->ents[id];
+    if (t->death_frame < 0 && p->ent == id && tdef(p->tank)->n_auto) turrets_tick(e, id);
     keep_in_arena(e, t);
     if (t->death_frame >= 0) return;
 
@@ -1053,10 +1359,22 @@ static void tank_tick(Env *e, int id) {
 static void bullet_tick_common(Env *e, int id) {
     if (death_anim_tick(e, id)) return;
     Ent *t = &e->ents[id];
+    if (HAS_SUB_BARRELS(t->kind) && t->death_frame < 0) sub_barrels_tick(e, id);
     keep_in_arena(e, t);
     if (e->tick == t->spawn_tick + 1) add_vel(t, t->move_angle, t->base_speed);
     else add_vel(t, t->use_pos_angle ? t->angle : t->move_angle, t->base_accel * 0.1f);
     if (e->tick - t->spawn_tick >= t->life) ent_destroy(e, t);
+}
+
+/* A rocket fires backwards once it has flown for one reload; a skimmer spins
+ * and fires from the start. Their barrels reload at the shooter's rate. */
+static void rocket_tick(Env *e, int id) {
+    Ent *t = &e->ents[id];
+    Ent *tk = ref_get(e, t->tank_ref);
+    if (tk) t->sub_reload = e->players[tk->player].reload_time;
+    if (t->kind == K_SKIMMER) t->angle += t->spin;
+    bullet_tick_common(e, id);
+    if (t->kind == K_ROCKET && t->death_frame < 0 && (float)(e->tick - t->spawn_tick) >= t->sub_reload) t->sub_fire = 1;
 }
 
 static void trap_tick(Env *e, int id) {
@@ -1072,13 +1390,16 @@ static void trap_tick(Env *e, int id) {
 static void drone_tick(Env *e, int id) {
     Ent *t = &e->ents[id];
     Ent *tk = ref_get(e, t->tank_ref);
-    if (!tk || t->barrel < 0) {
-        /* owner or barrel gone */
+    if (!tk || (t->barrel < 0 && t->kind == K_DRONE)) {
+        /* owner or barrel gone. Swarms, claimed squares and minions whose barrel
+         * went with a tank change keep steering while they fade, as in the reference. */
         ent_destroy(e, t);
         bullet_tick_common(e, id);
         return;
     }
     Player *p = &e->players[tk->player];
+    int minion = t->kind == K_MINION;
+    if (minion) t->sub_reload = p->reload_time;
     int using_ai = !t->can_control || (!p->fire && !p->repel);
     if (using_ai && !t->ai_has_target) {
         float dx = t->x - tk->x, dy = t->y - tk->y;
@@ -1095,6 +1416,7 @@ static void drone_tick(Env *e, int id) {
             if (unit < 0.5f) t->base_accel /= 3;
             t->rest_cycle = (tx * tx + ty * ty) <= 4 * (tk->size * tk->size);
         }
+        if (minion) t->move_angle = t->angle;
         bullet_tick_common(e, id);
         t = &e->ents[id];
         if (t->kind != K_NONE) t->base_accel = base;
@@ -1104,6 +1426,12 @@ static void drone_tick(Env *e, int id) {
     t->angle = atan2f(my - t->y, mx - t->x);
     t->rest_cycle = 0;
     if (t->can_control && !using_ai && p->repel) t->angle += D_PI;
+    if (minion) {
+        /* a minion shoots at its aim point and keeps a distance from it */
+        float dx = mx - t->x, dy = my - t->y, d2 = dx * dx + dy * dy;
+        t->sub_fire = 1;
+        t->move_angle = t->angle + (d2 < 640000.0f / 7.0f ? D_PI : d2 < 640000.0f ? D_PI / 2 : 0.0f);
+    }
     bullet_tick_common(e, id);
 }
 
@@ -1142,22 +1470,96 @@ static void shape_tick(Env *e, int id) {
 }
 
 /* ------------------------------------------------------------------ */
-/* AI for drones and crashers                                          */
+/* AI for drones, crashers and auto turrets                             */
 /* ------------------------------------------------------------------ */
 
 static int ai_valid_target(const Ent *self, const Ent *c) {
     if (c->kind == K_NONE || c->sides == 0) return 0;
-    if (c->kind == K_BULLET || c->kind == K_TRAP || c->kind == K_DRONE) return 0;
+    if (c->kind != K_TANK && c->kind != K_SHAPE) return 0; /* projectiles are never targets */
     if (c->team == self->team) return 0;
     return 1;
+}
+
+/* cell index in the reference's collision grid (256 units, origin at the arena's corner) */
+static inline int ref_cell(float v) { return (int)floorf(truncf(v) / 256.0f); }
+
+/* Auto turret AI: every turret keeps the nearest enemy tank or shape within
+ * view of its tank (ring turrets: inside their half plane) and leads it. */
+static void turrets_ai_tick(Env *e) {
+    for (int pi = 0; pi < e->n_players; pi++) {
+        Player *p = &e->players[pi];
+        const TankDef *d = tdef(p->tank);
+        if (p->ent < 0 || !d->n_auto) continue;
+        Ent *tk = &e->ents[p->ent];
+        int n = d->n_auto < MAX_TURRETS ? d->n_auto : MAX_TURRETS;
+        float wx[MAX_TURRETS], wy[MAX_TURRETS], mount[MAX_TURRETS], best[MAX_TURRETS];
+        int best_id[MAX_TURRETS], search[MAX_TURRETS], any = 0;
+        Ent *found[MAX_TURRETS];
+        for (int i = 0; i < n; i++) {
+            AutoTurret *a = &e->turrets[pi][i];
+            turret_world_pos(e, tk, d, pi, i, &wx[i], &wy[i], &mount[i]);
+            Ent *cur = ref_get(e, a->target);
+            found[i] = NULL;
+            search[i] = 0;
+            if ((e->tick + a->ai_hash) % 2 != 1) { found[i] = cur; continue; }
+            if (cur && cur->team != tk->team && cur->sides != 0) {
+                float dx = cur->x - tk->x, dy = cur->y - tk->y;
+                if ((!d->auto_ring || turret_sees(mount[i], wx[i], wy[i], cur->x, cur->y)) &&
+                    dx * dx + dy * dy < TURRET_VIEW * TURRET_VIEW * 2)
+                    found[i] = cur;
+            }
+            if (!found[i]) { search[i] = 1; any = 1; best[i] = TURRET_VIEW * TURRET_VIEW; best_id[i] = -1; }
+        }
+        if (any) {
+            GRID_QUERY(e, tk->x, tk->y, TURRET_VIEW, TURRET_VIEW, cid, {
+                Ent *c = &e->ents[cid];
+                if (ai_valid_target(tk, c)) {
+                    float dx = c->x - tk->x, dy = c->y - tk->y, d2 = dx * dx + dy * dy;
+                    for (int i = 0; i < n; i++) {
+                        if (!search[i] || d2 >= best[i]) continue;
+                        if (d->auto_ring && !turret_sees(mount[i], wx[i], wy[i], c->x, c->y)) continue;
+                        best[i] = d2;
+                        best_id[i] = cid;
+                    }
+                }
+            });
+        }
+        for (int i = 0; i < n; i++) {
+            AutoTurret *a = &e->turrets[pi][i];
+            float speed = a->aim_accel * 1.6f;
+            if (search[i]) {
+                if (best_id[i] >= 0) found[i] = &e->ents[best_id[i]];
+                a->target = found[i] ? ent_ref(e->ents, best_id[i]) : -1;
+            } else if ((e->tick + a->ai_hash) % 2 == 1) {
+                a->target = found[i] ? ent_ref(e->ents, (int)(found[i] - e->ents)) : -1;
+            }
+            Ent *c = found[i];
+            if (!c) { a->has_target = 0; a->fire = 0; continue; }
+            a->has_target = 1;
+            a->fire = 1;
+            /* aim ahead of the target by its sideways speed */
+            float dx = c->x - wx[i], dy = c->y - wy[i], dist = sqrtf(dx * dx + dy * dy);
+            if (dist == 0) dist = 1;
+            float ux = dy / dist, uy = -dx / dist;
+            float perp = ux * c->vx + uy * c->vy;
+            if (perp > speed * 0.9f) perp = speed * 0.9f;
+            if (perp < speed * -0.9f) perp = speed * -0.9f;
+            float off = (perp / sqrtf(speed * speed - perp * perp) * dist) / 2;
+            a->mx = c->x + off * ux;
+            a->my = c->y + off * uy;
+        }
+    }
 }
 
 static void ai_tick(Env *e) {
     for (int i = e->last_id; i >= 0; i--) {
         Ent *t = &e->ents[i];
         int crasher = t->kind == K_SHAPE && (t->shape == SH_CRASHER_S || t->shape == SH_CRASHER_L);
-        if (!(t->kind == K_DRONE || crasher)) continue;
-        float range = crasher ? 2000.0f : 900.0f;
+        if (!(IS_DRONE(t->kind) || crasher)) continue;
+        float range = crasher || t->kind == K_SWARM ? 2000.0f : 900.0f;
+        /* a claimed square has no leash to its tank; it looks around itself, but
+         * only among what the reference's 256-unit grid returns around the tank */
+        int necro = t->kind == K_NECRO;
         int interval = crasher ? TPS : 2;
         float rx, ry; /* search centre */
         Ent *tk = NULL;
@@ -1175,20 +1577,30 @@ static void ai_tick(Env *e) {
             if (cur && ai_valid_target(t, cur)) {
                 float dx = cur->x - t->x, dy = cur->y - t->y;
                 int ok = dx * dx + dy * dy < range * range * 2;
-                if (!crasher) {
+                if (!crasher && !necro) {
                     float fx = cur->x - tk->x, fy = cur->y - tk->y;
                     ok = ok && fx * fx + fy * fy <= range * range;
                 }
                 if (ok) found = cur;
             }
-            if (!found) {
+            /* when one drone finds nothing in reach of its tank, the tank's other drones of that kind won't either */
+            if (!found && !(tk && tk->ai_none_tick == e->tick && tk->ai_none_kind == t->kind)) {
                 float best = range * range;
-                int best_id = -1;
-                GRID_QUERY(e, rx, ry, range, range, cid, {
+                int best_id = -1, any = 0;
+                float qr = necro ? range + 320.0f : range;
+                int cx0 = 0, cx1 = 0, cy0 = 0, cy1 = 0;
+                if (necro) {
+                    cx0 = ref_cell(rx - range + e->half); cx1 = ref_cell(rx + range + e->half);
+                    cy0 = ref_cell(ry - range + e->half); cy1 = ref_cell(ry + range + e->half);
+                }
+                GRID_QUERY(e, rx, ry, qr, qr, cid, {
                     Ent *c = &e->ents[cid];
                     if (ai_valid_target(t, c)) {
                         int ok = 1;
-                        if (!crasher) {
+                        if (necro) {
+                            ok = ref_cell(c->x - c->size + e->half) <= cx1 && ref_cell(c->x + c->size + e->half) >= cx0 &&
+                                 ref_cell(c->y - c->size + e->half) <= cy1 && ref_cell(c->y + c->size + e->half) >= cy0;
+                        } else if (!crasher) {
                             float fx = c->x - tk->x, fy = c->y - tk->y;
                             ok = fx * fx + fy * fy <= range * range;
                         } else {
@@ -1197,14 +1609,17 @@ static void ai_tick(Env *e) {
                         if (ok) {
                             float dx = c->x - t->x, dy = c->y - t->y;
                             float d2 = dx * dx + dy * dy;
+                            any = 1;
                             if (d2 < best) { best = d2; best_id = cid; }
                         }
                     }
                 });
                 if (best_id >= 0) found = &e->ents[best_id];
+                if (tk && !any) { tk->ai_none_tick = e->tick; tk->ai_none_kind = t->kind; }
             }
             t->target = found ? ent_ref(e->ents, (int)(found - e->ents)) : -1;
         }
+        if (t->kind == K_MINION) t->sub_fire = found != NULL;
         if (!found) {
             t->ai_has_target = 0;
         } else {
@@ -1217,6 +1632,7 @@ static void ai_tick(Env *e) {
             }
         }
     }
+    turrets_ai_tick(e);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1252,7 +1668,8 @@ static void diep_tick(Env *e) {
         case K_TANK: tank_tick(e, i); break;
         case K_BULLET: bullet_tick_common(e, i); break;
         case K_TRAP: trap_tick(e, i); break;
-        case K_DRONE: drone_tick(e, i); break;
+        case K_DRONE: case K_SWARM: case K_NECRO: case K_MINION: drone_tick(e, i); break;
+        case K_ROCKET: case K_SKIMMER: rocket_tick(e, i); break;
         case K_SHAPE: shape_tick(e, i); break;
         }
     }
@@ -1311,6 +1728,8 @@ static void diep_reset(Env *e, uint64_t seed) {
     e->free_hint = 0;
     e->tick = 0;
     e->ai_hash_counter = 0;
+    memset(e->turrets, 0, sizeof e->turrets);
+    memset(e->turret_rot, 0, sizeof e->turret_rot);
     for (int i = 0; i < e->cfg.n_shapes; i++) e->shape_refs[i] = -1;
     memset(e->players, 0, sizeof e->players);
     e->n_players = e->cfg.n_agents + e->cfg.n_bots;
@@ -1336,7 +1755,8 @@ static const int BOT_STAT_ORDER[] = {ST_RELOAD, ST_BDMG, ST_BPEN, ST_BSPD, ST_RE
                                      ST_MOVE, ST_HP, ST_REGEN, ST_BSPD, ST_BODY};
 
 static float bullet_speed_est(Player *p) {
-    const BarrelDef *bd = bdef(p->tank, 0);
+    const TankDef *d = tdef(p->tank);
+    const BarrelDef *bd = d->n_barrels == 0 && d->n_auto ? turret_def(d) : bdef(p->tank, 0);
     float accel = (20.0f + p->stats[ST_BSPD] * 3.0f) * bd->b_speed;
     return accel + 15.0f; /* rough mean speed over the flight */
 }
@@ -1458,6 +1878,21 @@ enum { A_MOVE, A_AIM, A_AIMDIST, A_FIRE, A_REPEL, A_STAT, A_UPG, N_HEADS };
 static const int ACTION_DIMS[N_HEADS] = {N_MOVE, N_AIM, N_AIMDIST, 2, 2, N_STAT_ACT, N_UPG_ACT};
 static const float AIM_DISTS[N_AIMDIST] = {150.0f, 400.0f, 800.0f, 1500.0f};
 
+#define BT_IS_DRONE(bt) ((bt) == BT_DRONE || (bt) == BT_SWARM || (bt) == BT_NECRO || (bt) == BT_MINION)
+
+/* drones a player has out and the most it can have (swarms have no cap and add nothing to the cap) */
+static void player_drones(const Player *p, int *n, int *max) {
+    const TankDef *d = tdef(p->tank);
+    *n = *max = 0;
+    for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++) {
+        const BarrelDef *bd = bdef(p->tank, b);
+        if (!BT_IS_DRONE(bd->btype)) continue;
+        *n += p->drone_count[b];
+        if (bd->btype == BT_NECRO) *max += 11 + p->stats[ST_RELOAD];
+        else if (bd->drone_count > 0) *max += bd->drone_count;
+    }
+}
+
 typedef struct { float d; int id; } Near;
 
 static inline void near_insert(Near *arr, int *n, int k, float d, int id) {
@@ -1531,10 +1966,8 @@ static void write_obs(Env *e, int pi, float *o) {
     s[33] = p->move_speed / 5.0f;
     s[34] = p->reload_time / 15.0f;
     s[35] = (e->tick - t->last_dmg_tick) >= REGEN_BOOST_TICKS ? 1.0f : 0.0f;
-    int ndrones = 0, maxdrones = 0;
-    for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++) {
-        if (bdef(p->tank, b)->btype == 2) { ndrones += p->drone_count[b]; maxdrones += bdef(p->tank, b)->drone_count; }
-    }
+    int ndrones, maxdrones;
+    player_drones(p, &ndrones, &maxdrones);
     s[36] = ndrones / 8.0f;
     s[37] = maxdrones / 8.0f;
     s[38] = p->kills / 10.0f;
@@ -1562,12 +1995,12 @@ static void write_obs(Env *e, int pi, float *o) {
         float dx = c->x - t->x, dy = c->y - t->y;
         const TankDef *cd = tdef(cp->tank);
         int hasdrone = 0;
-        for (int b = 0; b < cd->n_barrels; b++) hasdrone |= bdef(cp->tank, b)->btype == 2;
+        for (int b = 0; b < cd->n_barrels; b++) hasdrone |= BT_IS_DRONE(bdef(cp->tank, b)->btype);
         q[0] = dx / 1000.0f; q[1] = dy / 1000.0f; q[2] = sqrtf(nt[k].d) / 2000.0f;
         q[3] = (c->vx - t->vx) / 20.0f; q[4] = (c->vy - t->vy) / 20.0f;
         q[5] = c->size / 100.0f; q[6] = c->health / c->max_health; q[7] = c->max_health / 500.0f;
         q[8] = cp->level / 45.0f; q[9] = cosf(c->angle); q[10] = sinf(c->angle);
-        q[11] = c->opacity; q[12] = c->dmg / 20.0f; q[13] = cd->n_barrels / 8.0f;
+        q[11] = c->opacity; q[12] = c->dmg / 20.0f; q[13] = (cd->n_barrels + cd->n_auto) / 8.0f;
         q[14] = (float)hasdrone; q[15] = 1.0f;
     }
     q = o + OBS_SELF + K_TANKS * TANK_F;
@@ -1577,7 +2010,9 @@ static void write_obs(Env *e, int pi, float *o) {
         q[0] = dx / 1000.0f; q[1] = dy / 1000.0f; q[2] = sqrtf(np[k].d) / 2000.0f;
         q[3] = (c->vx - t->vx) / 20.0f; q[4] = (c->vy - t->vy) / 20.0f;
         q[5] = c->size / 50.0f; q[6] = c->dmg / 50.0f; q[7] = c->health / 50.0f;
-        q[8] = c->kind == K_BULLET; q[9] = c->kind == K_TRAP; q[10] = c->kind == K_DRONE; q[11] = 1.0f;
+        /* rockets and skimmers are shown as bullets; swarms, claimed squares and minions as drones */
+        q[8] = c->kind == K_BULLET || c->kind == K_ROCKET || c->kind == K_SKIMMER;
+        q[9] = c->kind == K_TRAP; q[10] = IS_DRONE(c->kind); q[11] = 1.0f;
     }
     q = o + OBS_SELF + K_TANKS * TANK_F + K_PROJ * PROJ_F;
     for (int k = 0; k < nsn; k++, q += SHAPE_F) {

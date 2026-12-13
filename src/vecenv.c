@@ -139,7 +139,7 @@ void vec_stop_record(VecEnv *v) {
 /* ------------------------------------------------------------------ */
 
 #define EXPORT_ENT_F 21
-#define EXPORT_PL_F 48
+#define EXPORT_PL_F 55
 int diep_export_ent_f(void) { return EXPORT_ENT_F; }
 int diep_export_pl_f(void) { return EXPORT_PL_F; }
 int diep_max_players(void) { return MAX_PLAYERS; }
@@ -177,9 +177,8 @@ int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players
         const Player *p = &e->players[pi];
         float *o = players + (size_t)pi * EXPORT_PL_F;
         const TankDef *d = tdef(p->tank);
-        int nd = 0, md = 0;
-        for (int b = 0; b < d->n_barrels && b < MAX_BARRELS; b++)
-            if (bdef(p->tank, b)->btype == 2) { nd += p->drone_count[b]; md += bdef(p->tank, b)->drone_count; }
+        int nd, md;
+        player_drones(p, &nd, &md);
         o[0] = (float)p->active; o[1] = (float)p->is_agent; o[2] = (float)p->bot_kind; o[3] = (float)p->ent;
         o[4] = (float)p->tank; o[5] = (float)p->level; o[6] = p->score; o[7] = (float)p->stats_avail;
         for (int s = 0; s < N_STATS; s++) { o[8 + s] = (float)p->stats[s]; o[16 + s] = (float)p->stat_lim[s]; }
@@ -191,6 +190,9 @@ int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players
         o[39] = (float)nd; o[40] = (float)md; o[41] = (float)p->spawn_tick;
         o[42] = p->mvx; o[43] = p->mvy; o[44] = p->ep_return; o[45] = p->peak_score;
         o[46] = p->dmg_dealt; o[47] = p->dmg_taken;
+        /* auto turrets: count, angle of the ring they sit on (Auto 3/5), world angle of each turret barrel */
+        o[48] = (float)d->n_auto; o[49] = e->turret_rot[pi];
+        for (int k = 0; k < MAX_TURRETS; k++) o[50 + k] = k < d->n_auto ? e->turrets[pi][k].angle : 0.0f;
     }
     return n;
 }
@@ -233,6 +235,29 @@ void diep_barrel_info(int tank, int b, float *out) {
     out[0] = bd->angle; out[1] = bd->offset; out[2] = bd->distance; out[3] = bd->size; out[4] = bd->width;
     out[5] = (float)bd->btype; out[6] = bd->delay; out[7] = bd->reload;
 }
+
+/* Auto turrets of a tank, for drawing. out: count, on_ring, mount offset as a fraction of the body
+ * radius (ring turrets sit at angle 2*pi*i/count + the exported turret_rot; others at the centre),
+ * base radius, barrel length, barrel width (the last three scale with the player's scale). */
+void diep_turret_info(int tank, float *out) {
+    const TankDef *d = &TANK_DEFS[tank];
+    const BarrelDef *bd = turret_def(d);
+    out[0] = (float)d->n_auto; out[1] = (float)d->auto_ring; out[2] = d->auto_ring ? TURRET_RING_OFFSET : 0.0f;
+    out[3] = TURRET_BASE_SIZE; out[4] = bd->size; out[5] = bd->width;
+}
+
+/* Barrels carried by a projectile kind (K_MINION, K_ROCKET, K_SKIMMER), for drawing. out: count,
+ * length and width for a projectile of radius 50, 1 if the width scales with the projectile's
+ * radius (0: fixed), then the barrel angles relative to the projectile's angle. Returns the count. */
+int diep_projectile_barrel_info(int kind, float *out) {
+    const BarrelDef *bd = kind == K_MINION ? &MINION_BARREL : kind == K_ROCKET ? &ROCKET_BARREL : kind == K_SKIMMER ? &SKIMMER_BARREL : NULL;
+    for (int k = 0; k < 6; k++) out[k] = 0;
+    if (!bd) return 0;
+    out[0] = kind == K_SKIMMER ? 2.0f : 1.0f; out[1] = bd->size; out[2] = bd->width; out[3] = kind == K_MINION;
+    out[4] = bd->angle; out[5] = bd->angle + D_PI;
+    return (int)out[0];
+}
+int diep_n_kinds(void) { return N_KINDS; }
 
 float diep_view_half_w(void) { return VIEW_HALF_W; }
 float diep_view_half_h(void) { return VIEW_HALF_H; }

@@ -140,9 +140,32 @@ static int check_invariants(Env *e, const char **why) {
         if (!isfinite(t->health) || t->health < 0) { *why = "bad health"; return 0; }
         if (t->death_frame < 0 && t->health > t->max_health * 1.0001f + 1e-3f) { *why = "health above max"; return 0; }
         if (!(t->flags & F_ESCAPE_ARENA) && (fabsf(t->x) > lim + 60 || fabsf(t->y) > lim + 60)) { *why = "entity outside arena"; return 0; }
-        if ((t->kind == K_BULLET) && (fabsf(t->x) > lim + 20000)) { *why = "bullet escaped far away"; return 0; }
+        if ((t->flags & F_ESCAPE_ARENA) && (fabsf(t->x) > lim + 20000 || fabsf(t->y) > lim + 20000)) { *why = "projectile escaped far away"; return 0; }
         if (t->kind == K_TANK && (t->player < 0 || t->player >= e->n_players)) { *why = "tank without player"; return 0; }
+        if (t->kind >= N_KINDS) { *why = "unknown entity kind"; return 0; }
+        if (t->reserved) { *why = "live entity in a held slot"; return 0; }
+        if (!isfinite(t->angle) || !isfinite(t->size) || t->size <= 0) { *why = "bad angle or size"; return 0; }
+        /* rockets, skimmers and minions hold one id per barrel while they live; nothing else does */
+        int want = t->kind == K_SKIMMER ? 2 : HAS_SUB_BARRELS(t->kind) ? 1 : 0;
+        for (int k = 0; k < 2; k++) {
+            int s = t->sub_slot[k];
+            if ((s >= 0) != (k < want)) {
+                /* a full pool is the one case where a barrel id cannot be held */
+                if (s < 0 && e->last_id >= e->cap - 3) continue;
+                *why = "wrong number of held barrel ids";
+                return 0;
+            }
+            if (s >= 0 && (e->ents[s].kind != K_NONE || !e->ents[s].reserved)) { *why = "held barrel id is not free and held"; return 0; }
+        }
+        if (HAS_SUB_BARRELS(t->kind) && (!isfinite(t->sub_pos) || t->sub_pos < 0 || t->sub_pos > 64)) { *why = "bad projectile shoot cycle"; return 0; }
     }
+    /* every held slot belongs to exactly one live projectile */
+    int held = 0, owned = 0;
+    for (int i = 0; i < e->cap; i++) {
+        held += e->ents[i].reserved;
+        if (e->ents[i].kind != K_NONE) owned += (e->ents[i].sub_slot[0] >= 0) + (e->ents[i].sub_slot[1] >= 0);
+    }
+    if (held != owned) { *why = "held barrel ids leaked"; return 0; }
     for (int pi = 0; pi < e->n_players; pi++) {
         Player *p = &e->players[pi];
         if (p->ent < 0) continue;
@@ -157,11 +180,33 @@ static int check_invariants(Env *e, const char **why) {
         if (!tdef(p->tank)->supported) { *why = "unsupported tank"; return 0; }
         if (e->ents[p->ent].kind != K_TANK) { *why = "player body is not a tank"; return 0; }
         const TankDef *d = tdef(p->tank);
+        int counted[MAX_BARRELS] = {0};
+        int body = ent_ref(e->ents, p->ent);
+        for (int i = 0; i <= e->last_id; i++) {
+            Ent *t = &e->ents[i];
+            if (t->kind == K_NONE || t->tank_ref != body || !IS_DRONE(t->kind) || t->barrel < 0) continue;
+            if (t->barrel >= d->n_barrels) { *why = "drone from a barrel the tank does not have"; return 0; }
+            const BarrelDef *bd = bdef(p->tank, t->barrel);
+            int kind = bd->btype == BT_DRONE ? K_DRONE : bd->btype == BT_SWARM ? K_SWARM : bd->btype == BT_NECRO ? K_NECRO : bd->btype == BT_MINION ? K_MINION : -1;
+            if (t->kind != kind) { *why = "drone kind does not match its barrel"; return 0; }
+            counted[t->barrel]++;
+        }
         for (int b = 0; b < d->n_barrels; b++) {
-            int max = bdef(p->tank, b)->drone_count;
+            const BarrelDef *bd = bdef(p->tank, b);
+            int max = bd->btype == BT_NECRO ? 11 + p->stats[ST_RELOAD] : bd->drone_count;
             if (max >= 0 && p->drone_count[b] > max) { *why = "drone count over limit"; return 0; }
             if (p->drone_count[b] < 0) { *why = "negative drone count"; return 0; }
+            if (p->drone_count[b] != counted[b]) { *why = "drone count does not match live drones"; return 0; }
+            if (!BT_IS_DRONE(bd->btype) && p->drone_count[b]) { *why = "drone count on a barrel without drones"; return 0; }
         }
+        if (d->n_auto > MAX_TURRETS) { *why = "too many auto turrets"; return 0; }
+        for (int k = 0; k < d->n_auto; k++) {
+            const AutoTurret *a = &e->turrets[pi][k];
+            if (!isfinite(a->angle) || !isfinite(a->mx) || !isfinite(a->my)) { *why = "auto turret aim not finite"; return 0; }
+            if (!isfinite(a->pos) || a->pos < 0 || a->pos > 17) { *why = "bad auto turret shoot cycle"; return 0; }
+            if (a->has_target && !ref_get(e, a->target) && (e->tick + a->ai_hash) % 2 == 1) { *why = "auto turret aims at nothing"; return 0; }
+        }
+        if (!isfinite(e->turret_rot[pi])) { *why = "turret ring angle not finite"; return 0; }
     }
     if (e->cfg.n_agents > 0) {
         for (int a = 0; a < e->cfg.n_agents; a++) {
@@ -177,10 +222,23 @@ static int check_invariants(Env *e, const char **why) {
     return 1;
 }
 
+/* Random upgrades seldom reach every level-45 tank, so half of the fuzz runs put
+ * each freshly spawned player straight into a random playable tank at level 45. */
+static void force_random_tanks(Env *e, Rng *r) {
+    for (int pi = 0; pi < e->n_players; pi++) {
+        Player *p = &e->players[pi];
+        if (p->ent < 0 || p->tank != 0 || p->life_ticks > e->cfg.frameskip) continue;
+        int id;
+        do id = (int)(rng_u32(r) % N_TANK_IDS); while (!TANK_DEFS[id].exists || !TANK_DEFS[id].supported || !TANK_DEFS[id].name[0]);
+        if (p->level < MAX_LEVEL) player_set_level(e, p, MAX_LEVEL);
+        player_set_tank(e, p, id);
+    }
+}
+
 static void test_fuzz(long total_steps) {
-    Rng r;
+    Rng r = {{0}, 0}; /* rng_seed leaves .parity alone; left unset it could pin every rng_f() draw to 0.5 */
     rng_seed(&r, 2026);
-    long done = 0;
+    long done = 0, seen[N_KINDS] = {0};
     int runs = 0;
     while (done < total_steps) {
         DiepConfig c = diep_default_config();
@@ -200,12 +258,15 @@ static void test_fuzz(long total_steps) {
         bufs_attach(&e, &b);
         diep_start(&e, rng_u32(&r));
         int steps = 500 + (int)(rng_f(&r) * 2500);
+        int forced = rng_f(&r) < 0.5f;
         for (int s = 0; s < steps; s++) {
+            if (forced) force_random_tanks(&e, &r);
             random_actions(&e, &r);
             /* occasionally aggressive play: always fire, spend points, upgrade */
             if (s % 7 == 0)
                 for (int a = 0; a < c.n_agents; a++) e.actions[a * N_HEADS + A_FIRE] = 1;
             diep_step(&e);
+            for (int i = 0; i <= e.last_id; i++) seen[e.ents[i].kind]++;
             const char *why = NULL;
             if (!check_invariants(&e, &why)) {
                 fprintf(stderr, "FAIL fuzz run %d step %d: %s (arena %.0f shapes %d agents %d bots %d fs %d)\n", runs, s,
@@ -221,7 +282,29 @@ static void test_fuzz(long total_steps) {
         diep_free(&e);
         bufs_free(&b);
     }
-    printf("ok fuzz (%d random configs, %ld steps, invariants held)\n", runs, done);
+    if (total_steps >= 100000)
+        for (int k = K_TANK; k < N_KINDS; k++)
+            if (!seen[k]) { fprintf(stderr, "FAIL fuzz never saw entity kind %d\n", k); failures++; }
+    printf("ok fuzz (%d random configs, %ld steps, invariants held; entity-steps: swarm %ld, claimed square %ld, minion %ld, rocket %ld, skimmer %ld)\n",
+           runs, done, seen[K_SWARM], seen[K_NECRO], seen[K_MINION], seen[K_ROCKET], seen[K_SKIMMER]);
+}
+
+/* what each tank's weapons must put into the world when it holds fire among shapes */
+static int expected_kind(int id, int *second) {
+    const TankDef *d = &TANK_DEFS[id];
+    *second = 0;
+    if (d->claim_squares) return K_NECRO;
+    for (int b = 0; b < d->n_barrels; b++) {
+        switch (bdef(id, b)->btype) {
+        case BT_SWARM: return K_SWARM;
+        case BT_MINION: *second = K_BULLET; return K_MINION;  /* minions shoot */
+        case BT_ROCKET: *second = K_BULLET; return K_ROCKET;  /* rockets fire backwards */
+        case BT_SKIMMER: *second = K_BULLET; return K_SKIMMER;
+        default: break;
+        }
+    }
+    if (d->n_auto) return K_BULLET; /* auto turrets */
+    return 0;
 }
 
 /* Every supported tank can be selected, fires, and keeps its invariants. */
@@ -241,8 +324,14 @@ static void test_all_tanks(void) {
         diep_start(&e, id + 1);
         Player *p = &e.players[0];
         player_set_tank(&e, p, id);
-        int fired = 0;
+        int fired = 0, second, seen1 = 0, seen2 = 0;
+        int want = expected_kind(id, &second);
         for (int s = 0; s < 150; s++) {
+            if (TANK_DEFS[id].claim_squares && s % 10 == 0 && p->ent >= 0) {
+                /* a Necromancer needs squares to run over */
+                Ent *t = &e.ents[p->ent];
+                for (int k = 0; k < 4; k++) spawn_shape_at(&e, SH_SQUARE, t->x + (k % 2 ? 80.0f : -80.0f), t->y + (k / 2 ? 80.0f : -80.0f), 0);
+            }
             b.act[A_FIRE] = 1;
             b.act[A_AIM] = s % N_AIM;
             b.act[A_MOVE] = (s / 20) % N_MOVE;
@@ -250,8 +339,13 @@ static void test_all_tanks(void) {
             b.act[A_UPG] = 0;
             diep_step(&e);
             if (e.players[0].tank != id) player_set_tank(&e, &e.players[0], id); /* respawned */
-            for (int i = 0; i <= e.last_id; i++)
-                if (e.ents[i].kind >= K_BULLET && e.ents[i].kind <= K_DRONE && e.ents[i].player == 0) fired = 1;
+            for (int i = 0; i <= e.last_id; i++) {
+                int k = e.ents[i].kind;
+                if (k == K_NONE || k == K_TANK || k == K_SHAPE || e.ents[i].player != 0) continue;
+                fired = 1;
+                seen1 |= k == want;
+                seen2 |= k == second;
+            }
             const char *why = NULL;
             if (!check_invariants(&e, &why)) {
                 fprintf(stderr, "FAIL tank %s: %s\n", TANK_DEFS[id].name, why);
@@ -259,8 +353,9 @@ static void test_all_tanks(void) {
                 break;
             }
         }
-        int needs_barrels = TANK_DEFS[id].n_barrels > 0;
+        int needs_barrels = TANK_DEFS[id].n_barrels > 0 || TANK_DEFS[id].n_auto > 0;
         if (needs_barrels && !fired) { fprintf(stderr, "FAIL tank %s never fired\n", TANK_DEFS[id].name); failures++; }
+        else if ((want && !seen1) || (second && !seen2)) { fprintf(stderr, "FAIL tank %s never produced its projectiles (kind %d%s)\n", TANK_DEFS[id].name, want, second && !seen2 ? " and their bullets" : ""); failures++; }
         else n_ok++;
         diep_free(&e);
         bufs_free(&b);

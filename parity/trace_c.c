@@ -100,8 +100,14 @@ int main(void) {
                 first = 0;
             }
             printf("], \"players\": [");
-            for (int pi = 0; pi < e.n_players; pi++)
-                printf("%s[%.6f, %d]", pi ? ", " : "", e.players[pi].score, e.players[pi].level);
+            for (int pi = 0; pi < e.n_players; pi++) {
+                Player *p = &e.players[pi];
+                printf("%s[%.6f, %d, [", pi ? ", " : "", p->score, p->level);
+                /* world angles of the tank's auto turrets while it is alive */
+                if (p->ent >= 0 && e.ents[p->ent].death_frame < 0)
+                    for (int k = 0; k < tdef(p->tank)->n_auto; k++) printf("%s%.6f", k ? ", " : "", e.turrets[pi][k].angle);
+                printf("]]");
+            }
             printf("]}\n");
         }
         free(keys);
