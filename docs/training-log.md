@@ -87,3 +87,24 @@ The scripted bot made 2,600–3,000 shapes per minute in every run.
 - Phase A gate at 200M (mild-death): farming 0.67 of the bot's rate (the gate's own 20-point
   window), survival 5.6× the bot's.
 - The main run continues from `runs/long-mild-death` with auto-advance on.
+
+## 2026-12-13: phase A plateau, moved to phase B by hand at 424M steps
+
+After resuming at 200M, the learning rate jumped from 2e-4 (the end of the first run's decay)
+back to about 9e-4. Updates got large (KL 0.03–0.04) and the policy became *more* random (aim
+randomness 1.24 → 1.86). From 200M to 424M:
+
+- Farming stayed flat or dipped: 1,170 → about 1,070 shapes/min, against the bot's 2,830.
+  The gate's farming part fell from 0.67 to 0.59.
+- Total score was above the bot's (about 3,200–3,300 against 2,830 per minute, much of it
+  from hunting the bots) and life was about 4.7× the bot's.
+
+**Decision:** move on to phase B rather than wait on the farming gate.
+
+- The agent controls its tank well enough to out-score and outlive the bot. It just prefers
+  hunting to farming as efficiently as a bot that does nothing else.
+- Phase B keeps 20% farm arenas, so farming practice continues.
+- Restarted at lr 3e-4 (floor 0.2) to calm the updates; KL is back to about 0.009.
+
+If farming stays weak, the next things to try are a farming-only reward in the farm arenas,
+or an aim-at-entity action.
