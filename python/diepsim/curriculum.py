@@ -19,7 +19,7 @@ import os
 import numpy as np
 import torch
 
-from . import MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions
+from . import MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions, step_many
 from .policy import Policy, masked_logits
 
 # Reward used everywhere, so value estimates carry over between arena types:
@@ -105,7 +105,7 @@ class MultiEnv:
     """
 
     def __init__(self, phase, agents=768, threads=4, seed=1, frameskip=4):
-        self.phase = phase
+        self.phase, self.threads = phase, threads
         ph = PHASES[phase]
         self.parts = []
         learner, past, past_arena = [], [], []
@@ -154,7 +154,8 @@ class MultiEnv:
 
     def step(self, actions):
         for p in self.parts:
-            p["env"].step(actions[p["lo"]:p["hi"]])
+            np.copyto(p["env"].actions, actions[p["lo"]:p["hi"]])
+        step_many([p["env"] for p in self.parts], self.threads)
         self._gather()
         return self.obs, self.rewards, self.terminals, self.truncations, self.masks
 

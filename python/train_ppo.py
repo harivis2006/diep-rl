@@ -115,6 +115,8 @@ def main():
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--amp", action="store_true", help="mixed precision on CUDA (faster; off by default)")
+    ap.add_argument("--compile", action="store_true", help="torch.compile the network (faster on CUDA after a "
+                                                           "warm-up of about a minute)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
@@ -159,6 +161,9 @@ def main():
                                curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
     pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev)
     amp = torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.amp and dev.type == "cuda")
+    net = torch.compile(policy) if args.compile else policy     # same weights; `policy` is what gets saved
+    if dev.type == "cuda":
+        torch.backends.cuda.matmul.allow_tf32 = True
     if args.resume:
         pool.load_dir(os.path.join(args.out, "checkpoints"))
     steps = start_step
@@ -193,7 +198,7 @@ def main():
     env, N, buf = open_phase(phase, "resumed" if args.resume else "start")
     print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
-    L = torch.from_numpy(env.learner_rows)
+    L = torch.from_numpy(env.learner_rows).to(dev)
     t0, it = time.time(), 0
     next_ckpt = (steps // args.ckpt_every + 1) * args.ckpt_every
     next_resample = steps + args.pool_resample
@@ -211,10 +216,10 @@ def main():
             policy.eval()
             obs_np, mask_np = env.obs, env.masks
             for t in range(T):
-                obs = torch.from_numpy(obs_np[env.learner_rows]).to(dev)
-                masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
+                obs = torch.from_numpy(obs_np).to(dev)[L]      # copy everything, pick the learner rows on the device
+                masks = torch.from_numpy(mask_np).to(dev)[L]
                 with torch.no_grad(), amp:
-                    a, logp, _, v = act(policy, obs, masks)
+                    a, logp, _, v = act(net, obs, masks)
                 buf["obs"][t], buf["mask"][t], buf["act"][t], buf["logp"][t], buf["val"][t] = obs, masks, a, logp, v
                 actions[env.learner_rows] = a.cpu().numpy()
                 pool.act(obs_np, mask_np, env.past_rows, env.past_arena, actions)
@@ -227,12 +232,12 @@ def main():
                 buf["rew"][t] = torch.from_numpy(r / ret_rms.std).to(dev)
                 buf["done"][t] = torch.from_numpy(done.astype(np.float32)).to(dev)
             steps += T * N
-            obs = torch.from_numpy(obs_np[env.learner_rows]).to(dev)
-            masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
+            obs = torch.from_numpy(obs_np).to(dev)[L]
+            masks = torch.from_numpy(mask_np).to(dev)[L]
             rew_b, val_b, done_b = buf["rew"], buf["val"], buf["done"]
             with torch.no_grad():
                 with amp:
-                    _, _, _, next_v = act(policy, obs, masks)
+                    _, _, _, next_v = act(net, obs, masks)
                 adv = torch.zeros_like(rew_b)
                 last = torch.zeros(N, device=dev)
                 for t in reversed(range(T)):
@@ -254,7 +259,7 @@ def main():
                 for k in range(args.minibatches):
                     idx = perm[k * mb:(k + 1) * mb]
                     with amp:
-                        _, newlogp, ent, v = act(policy, fo[idx], fm[idx], fa[idx])
+                        _, newlogp, ent, v = act(net, fo[idx], fm[idx], fa[idx])
                     ratio = (newlogp - flp[idx]).exp()
                     a_ = fadv[idx]
                     a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)
@@ -388,6 +393,7 @@ def main():
                 env.close()
                 env, N, buf = open_phase(want, why)
                 ret_acc = np.zeros(N)
+                L = torch.from_numpy(env.learner_rows).to(dev)
                 actions = cur.new_actions(env.n_rows)
                 phase_start = steps
                 agg = {"agents": [], "bots": []}

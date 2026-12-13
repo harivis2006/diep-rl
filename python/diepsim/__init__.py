@@ -62,6 +62,7 @@ def _load():
     lib.vec_reset.argtypes = [P, ctypes.c_uint64]
     lib.vec_step.argtypes = [P]
     lib.vec_set_threads.argtypes = [P, ctypes.c_int]
+    lib.vec_step_multi.argtypes = [ctypes.POINTER(P), ctypes.c_int, ctypes.c_int]
     lib.vec_get_log.argtypes = [P, P]
     lib.vec_record.argtypes = [P, ctypes.c_char_p, ctypes.c_uint64]
     lib.vec_record.restype = ctypes.c_int
@@ -338,6 +339,13 @@ class VecEnv:
 
     def __del__(self):
         self.close()
+
+
+def step_many(envs, threads):
+    """Step several VecEnvs together on one set of threads (their action buffers must already be
+    filled). Results are in each env's own buffers."""
+    arr = (ctypes.c_void_p * len(envs))(*[e._ptr for e in envs])
+    _lib.vec_step_multi(arr, len(envs), threads)
 
 
 def random_actions(masks, rng):

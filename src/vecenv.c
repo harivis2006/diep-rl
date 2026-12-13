@@ -88,6 +88,48 @@ void vec_step(VecEnv *v) {
     for (int t = 0; t < nt; t++) pthread_join(th[t], NULL);
 }
 
+/* Step several batches at once with one set of threads. Arenas differ a lot in cost (a duel
+ * against a 48-tank free-for-all), so threads take the next arena from a shared counter
+ * instead of each getting a fixed slice. */
+typedef struct { Env **envs; int n; int next; } MultiJob;
+
+static void *run_multi(void *arg) {
+    MultiJob *j = arg;
+    for (;;) {
+        int i = __atomic_fetch_add(&j->next, 1, __ATOMIC_RELAXED);
+        if (i >= j->n) break;
+        diep_step(j->envs[i]);
+    }
+    return NULL;
+}
+
+static int env_cost_desc(const void *a, const void *b) {
+    const Env *x = *(Env *const *)a, *y = *(Env *const *)b;
+    return (y->cfg.n_shapes + 20 * y->n_players) - (x->cfg.n_shapes + 20 * x->n_players);
+}
+
+void vec_step_multi(VecEnv **vs, int n_vecs, int n_threads) {
+    int total = 0;
+    for (int k = 0; k < n_vecs; k++) total += vs[k]->n_envs;
+    Env **envs = malloc(sizeof(Env *) * (size_t)total);
+    int n = 0;
+    for (int k = 0; k < n_vecs; k++)
+        for (int i = 0; i < vs[k]->n_envs; i++) envs[n++] = &vs[k]->envs[i];
+    qsort(envs, (size_t)n, sizeof(Env *), env_cost_desc);   /* most expensive arenas first */
+    MultiJob job = {envs, n, 0};
+    if (n_threads > 64) n_threads = 64;
+    if (n_threads > n) n_threads = n;
+    if (n_threads <= 1) {
+        run_multi(&job);
+    } else {
+        pthread_t th[64];
+        for (int t = 1; t < n_threads; t++) pthread_create(&th[t], NULL, run_multi, &job);
+        run_multi(&job);
+        for (int t = 1; t < n_threads; t++) pthread_join(th[t], NULL);
+    }
+    free(envs);
+}
+
 static void summarize(DiepLog *s, float *out) {
     float n = s->n > 0 ? s->n : 1;
     out[0] = s->n; out[1] = s->sum_return / n; out[2] = s->sum_len / n; out[3] = s->sum_score / n;

@@ -28,11 +28,10 @@ class Policy(nn.Module):
 
     @staticmethod
     def pool(x, mask):
-        m = mask.unsqueeze(-1)
-        mx = (x * m - (1 - m) * 1e4).amax(1)
-        mx = torch.where(mask.any(1, keepdim=True), mx, torch.zeros_like(mx))
-        mean = (x * m).sum(1) / m.sum(1).clamp(min=1)
-        return torch.cat([mx, mean], -1)
+        # x is the output of a ReLU, so it is >= 0: the max over the valid slots is the max of the
+        # masked tensor (and 0 when no slot is valid). One temporary instead of four.
+        xm = x * mask.unsqueeze(-1)
+        return torch.cat([xm.amax(1), xm.sum(1) / mask.sum(1, keepdim=True).clamp(min=1)], -1)
 
     def split(self, obs):
         o = 0
@@ -64,11 +63,12 @@ def act(policy, obs, masks, actions=None):
     logits, value = policy(obs)
     logits, value = [l.float() for l in logits], value.float()   # full precision from here on (mixed-precision runs)
     logits = masked_logits(logits, masks)
-    dists = [torch.distributions.Categorical(logits=l) for l in logits]
-    if actions is None:
-        actions = torch.stack([d.sample() for d in dists], 1)
-    logp = torch.stack([d.log_prob(actions[:, i]) for i, d in enumerate(dists)], 1).sum(1)
-    ent = torch.stack([d.entropy() for d in dists], 1).sum(1)
+    lps = [torch.log_softmax(l, -1) for l in logits]
+    if actions is None:   # Gumbel-max: argmax(log p + Gumbel noise) is a sample from p
+        actions = torch.stack([(lp - torch.log(-torch.log(torch.rand_like(lp).clamp_min(1e-20)))).argmax(-1)
+                               for lp in lps], 1)
+    logp = sum(lp.gather(1, actions[:, i:i + 1]).squeeze(1) for i, lp in enumerate(lps))
+    ent = sum(-(lp.exp() * lp).sum(-1) for lp in lps)
     return actions, logp, ent, value
 
 
