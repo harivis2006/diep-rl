@@ -36,7 +36,8 @@ case "${1:-status}" in
   ssh) shift; ssh "$HOST" "$@" ;;
   update) ssh "$HOST" "cd diep-rl && git pull -q && make build/libdiep.so && git log --oneline | head -1" ;;
   app)
-    ssh "$HOST" "cd diep-rl && (pgrep -f '[p]ython -m app' >/dev/null || (PYTHONPATH=python:. nohup $PY -m app --port 8000 > app.log 2>&1 &)) && sleep 2"
+    # start the monitor there unless something already listens on its port
+    ssh "$HOST" "cd diep-rl && (ss -ltn | grep -q ':8000 ' || (PYTHONPATH=python:. nohup $PY -m app --port 8000 > app.log 2>&1 &)) && sleep 3"
     echo "monitor for the instance: http://localhost:8001  (Ctrl-C closes the tunnel; the app and any training keep running)"
     ssh -N -L 8001:localhost:8000 "$HOST" ;;
   pull) rsync -az --info=stats1 --exclude .trash "$HOST":diep-rl/runs/ runs/ ;;
