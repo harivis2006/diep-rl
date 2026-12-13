@@ -25,7 +25,7 @@ from .policy import Policy, act, masked_logits
 # Reward used everywhere, so value estimates carry over between arena types:
 # change in log(1 + score/100), a death that costs the log score lost plus 0.5,
 # and a kill bonus of 0.25 that is never worth more than dying would cost.
-REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=1.0, w_death_base=0.5, w_kill=0.25)
+REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=0.25, w_death_base=0.25, w_kill=0.25)  # see docs/reward-tests.md
 
 # learners / past selves / scripted bots per arena, and the simulator settings.
 SCENARIOS = {
