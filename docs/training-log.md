@@ -70,3 +70,20 @@ The scripted bot made 2,600–3,000 shapes per minute in every run.
   22% in speed, because the update step is a bigger share of each iteration.
 - Every run is still at about a third of the bot's farming rate after 40M steps. Next: longer
   runs.
+
+## 2026-12-13: reward check, 200M steps each (new defaults)
+
+| Steps | mild-death: shapes/min (bot) | life s (bot) | kills | aim randomness | linear: shapes/min (bot) | total score/min | life s (bot) | kills | aim randomness |
+|---|---|---|---|---|---|---|---|---|---|
+| 20M | 721 (2,960) | 64 (39) | 0.4 | 3.26 | 797 (2,750) | 1,750 | 37 (41) | 0.5 | 3.34 |
+| 100M | 1,030 (2,790) | 81 (28) | 1.2 | 2.35 | 1,170 (2,650) | 4,390 | 39 (34) | 1.2 | 2.69 |
+| 200M | 1,170 (2,830) | 82 (21) | 1.7 | 1.24 | 1,210 (2,480) | 4,470 | 42 (32) | 1.2 | 1.74 |
+
+- Both still improving at 200M, at about the same rate on shapes.
+- mild-death lives twice as long; linear gets far more total score from kills. **Keeping
+  mild-death.**
+- Both learned to hunt the scripted bots in the farm arena (bot life falls from about 40 s to
+  20–30 s). Farm arenas aren't free of combat, and that's fine.
+- Phase A gate at 200M (mild-death): farming 0.67 of the bot's rate (the gate's own 20-point
+  window), survival 5.6× the bot's.
+- The main run continues from `runs/long-mild-death` with auto-advance on.
