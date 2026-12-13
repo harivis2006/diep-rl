@@ -71,6 +71,10 @@ Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, 
 
 Not done yet: the bridge to the classic client does not apply scripted builds, so it only suits policies from phase D. The network has no memory.
 
+## Training on a GPU instance
+
+The trainer runs on CUDA with `--device cuda`; raise `--agents` to a few thousand and `--threads` to the core count. On an AWS g5.4xlarge (A10G, 16 vCPUs) it does about 60,000 to 72,000 decisions per second with 4,096 learning tanks, against about 12,000 on an M1 Pro CPU; `--amp` (mixed precision) adds roughly 10%. `tools/cloud.sh` starts and stops the instance, opens its monitor through an SSH tunnel at http://localhost:8001, and copies its runs back.
+
 ## Other commands
 
 ```bash
