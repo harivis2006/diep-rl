@@ -256,6 +256,8 @@ typedef struct {
     /* truce watch: last tick this player and another tank hurt each other, and ticks spent
      * near another tank long after that */
     int last_pvp_tick, peace_ticks;
+    /* score this life was handed by a random start level; it is not paid out to whoever kills it */
+    float free_score;
 } Player;
 
 /* An auto turret mounted on a player's tank (Auto 3/5, Auto Gunner, Auto
@@ -967,7 +969,9 @@ static void spawn_player(Env *e, int pi, float x, float y) {
     p->reload_time = 15.0f;
     player_set_tank(e, p, 0);
     int lvl = p->respawn_level > 0 ? p->respawn_level : 1;
+    int rand_start = 0;
     if (e->cfg.rand_level_frac > 0 && rng_f(&e->rng) < e->cfg.rand_level_frac) {
+        rand_start = 1;
         int lo = e->cfg.rand_level_min, hi = e->cfg.rand_level_max, sp = e->cfg.rand_level_spread;
         if (lo < 1) lo = 1;
         if (hi > MAX_LEVEL) hi = MAX_LEVEL;
@@ -988,6 +992,7 @@ static void spawn_player(Env *e, int pi, float x, float y) {
     p->peace_ticks = 0;
     p->peak_score = p->score;
     p->spawn_score = p->score;
+    p->free_score = rand_start ? p->score : 0;
     p->life_ticks = 0;
     p->kills = 0;
     p->dmg_dealt = p->dmg_taken = 0;
@@ -1428,11 +1433,16 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
     if (killer && killer->kind == K_TANK && killer != victim) {
         Player *kp = &e->players[killer->player];
         if (kp->ent >= 0 && &e->ents[kp->ent] == killer) {
-            player_add_score(e, kp, victim->score_reward);
+            float bounty = victim->score_reward;
+            if (victim->kind == K_TANK) {   /* a random start level's free score is not part of the bounty */
+                bounty -= e->players[victim->player].free_score;
+                if (bounty < 0) bounty = 0;
+            }
+            player_add_score(e, kp, bounty);
             if (victim->kind == K_TANK) {
                 kp->kills++;
                 kp->kills_total++;
-                kp->gain_kills += victim->score_reward;
+                kp->gain_kills += bounty;
                 if (e->cfg.log_reward) kp->r_acc += fminf(e->cfg.w_kill, death_cost(e, kp));
                 else kp->r_acc += e->cfg.w_kill;
             }

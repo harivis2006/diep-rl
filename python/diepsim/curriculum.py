@@ -55,7 +55,7 @@ PHASES = {
     "A-control": dict(
         about="Learn to move, aim and farm. Mostly farming arenas; a little fighting so it is not new later.",
         mix={"farm": 0.80, "duel_bot": 0.10, "small_ffa": 0.10}, scripted_builds=1,
-        gate="beats the farmer bot on score per minute and on survival time in farming arenas"),
+        gate="matches the farmer bot on score from shapes per minute and on survival time in farming arenas"),
     "B-combat": dict(
         about="Learn to fight. Half duels (against itself, past selves and a hunter bot), plus small free-for-alls.",
         mix={"duel_self": 0.25, "duel_past": 0.17, "duel_bot": 0.08, "small_ffa": 0.30, "farm": 0.20}, scripted_builds=1,
@@ -164,6 +164,7 @@ class MultiEnv:
         call, as (lives-weighted) sums that `merge_logs` can average, plus behaviour totals for all learners."""
         by_group = {}
         beh = None
+        self.beh_by_group = {}      # behaviour totals per arena group, from the same call
         for p in self.parts:
             lg = p["env"].log()
             g = by_group.setdefault(p["group"], {w: [] for w in ("agents", "opponents", "bots")})
@@ -172,6 +173,7 @@ class MultiEnv:
                     g[who].append(lg[who])
             b = p["env"].behaviour()
             beh = b if beh is None else _add_beh(beh, b)
+            self.beh_by_group[p["group"]] = b if p["group"] not in self.beh_by_group else _add_beh(self.beh_by_group[p["group"]], b)
         return by_group, beh
 
     def describe(self):

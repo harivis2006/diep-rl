@@ -52,7 +52,7 @@ class Gate:
     """Decides when a phase's exit condition has held for long enough.
 
     Works on the statistics of the last `window` log points:
-      A-control  learner >= farmer bot on score per minute and on life length, in farming arenas
+      A-control  learner >= farmer bot on score from shapes per minute and on life length, in farming arenas
       B-combat   in duels, learner out-scores past selves by 15% and out-scores the hunter bot
     Later phases are advanced by hand.
     """
@@ -63,15 +63,22 @@ class Gate:
 
     def reset(self):
         self.hist = []
+        self.beh = []
 
-    def update(self, phase, by_group):
+    def update(self, phase, by_group, beh_by_group=None):
         self.hist.append(by_group)
         self.hist = self.hist[-self.window:]
+        self.beh = (getattr(self, "beh", []) + [beh_by_group or {}])[-self.window:]
+
+        def shapes_per_min(g, who):     # score from shapes per minute alive
+            gain = sum(h[g][who]["gain_shapes"] for h in self.beh if g in h)
+            ticks = sum(h[g][who]["life_ticks"] for h in self.beh if g in h)
+            return gain / ticks * 1500 if ticks else float("nan")
         rows = lambda g, who: [r for h in self.hist for r in h.get(g, {}).get(who, [])]
         vals = {}
         if phase == "A-control":
             a, b = rows("farm", "agents"), rows("farm", "bots")
-            vals["score_vs_farmer_bot"] = _ratio(cur.score_per_min(a), cur.score_per_min(b))
+            vals["score_vs_farmer_bot"] = _ratio(shapes_per_min("farm", "agents"), shapes_per_min("farm", "bots"))
             vals["survival_vs_farmer_bot"] = _ratio(cur.weighted_mean(a, "life_ticks"), cur.weighted_mean(b, "life_ticks"))
             need = {"score_vs_farmer_bot": 1.0, "survival_vs_farmer_bot": 1.0}
         elif phase == "B-combat":
@@ -308,7 +315,7 @@ def main():
             for who in agg:
                 agg[who].append([r for g in by_group.values() for r in g[who]])
                 agg[who] = agg[who][-20:]
-            gate_vals, gate_ok = gate.update(phase, by_group)
+            gate_vals, gate_ok = gate.update(phase, by_group, env.beh_by_group)
             if it % args.log_every == 0:
                 def mean(key, who):
                     return cur.weighted_mean([r for rows in agg[who] for r in rows], key)
@@ -369,6 +376,9 @@ def main():
                         m[f"arena_{g}/score_per_min.{tag}"] = cur.score_per_min(rows[who])
                         m[f"arena_{g}/life_seconds.{tag}"] = cur.weighted_mean(rows[who], "life_ticks") / 25
                         m[f"arena_{g}/kills_per_life.{tag}"] = cur.weighted_mean(rows[who], "kills")
+                        bg = env.beh_by_group[g][who]
+                        if bg["life_ticks"] > 0:
+                            m[f"arena_{g}/score_from_shapes_per_min.{tag}"] = bg["gain_shapes"] / bg["life_ticks"] * 1500
                 for hname, he in zip(ds.HEAD_NAMES, head_ent):
                     m[f"entropy/by_head.{hname}"] = he
                 for who, tag in (("agents", "agent"), ("opponents", "past self"), ("bots", "scripted bot")):

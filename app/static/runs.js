@@ -38,6 +38,7 @@ for (const g of ["arena_farm", "arena_duel", "arena_small_ffa", "arena_full_ffa"
   HINTS[g + "/score_per_min"] = "Score gained per minute alive in this kind of arena: the learner, frozen past versions of it, and scripted bots.";
   HINTS[g + "/life_seconds"] = "Average time alive in this kind of arena. Duels reset every 90 seconds, so lives there are short.";
   HINTS[g + "/kills_per_life"] = "Tanks destroyed per life in this kind of arena.";
+  HINTS[g + "/score_from_shapes_per_min"] = "Score earned from shapes only, per minute alive. This is the farming measure; kills are left out.";
 }
 Object.assign(HINTS, {
   "perf/time_share": "Where the trainer's time goes. The largest share is the bottleneck: the simulator runs on CPU cores, the rest mostly on the GPU.",

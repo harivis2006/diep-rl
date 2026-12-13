@@ -54,7 +54,7 @@ One policy is trained with PPO on a mix of arena types. The mix shifts from phas
 
 | Phase | Share of learning tanks | Moves on when |
 |---|---|---|
-| A-control | 80% farming, 10% duels against a hunter bot, 10% small free-for-all | the learner matches the farmer bot on score per minute and on survival time in farming arenas |
+| A-control | 80% farming, 10% duels against a hunter bot, 10% small free-for-all | the learner matches the farmer bot on score from shapes per minute and on survival time in farming arenas |
 | B-combat | 50% duels (itself, past selves, hunter bot), 30% small free-for-all, 20% farming | in duels it out-scores past selves by 15% and out-scores the hunter bot |
 | C-ffa | 50% small free-for-all, 30% free-for-all with 16, 32 and 48 tanks, 10% duels, 10% farming | you say so (evaluation rating flat, truce measure near zero) |
 | D-builds | as C, with the policy choosing its own stat points and upgrades | last phase |
@@ -64,7 +64,7 @@ A gate must hold over the last 20 log points and the phase must have run for `--
 - **Who drives the tanks.** In free-for-all arenas about 70% of tanks are the learner, 20% are frozen past versions of it and 10% are scripted bots. Only the learner's tanks produce training data. Past versions come from a pool of the 16 most recent checkpoints plus the first one, which never drops out; four are in play at a time and are re-picked every `--pool-resample` steps.
 - **Reward.** The same in every arena: the change in log(1 + score/100), minus the log score the game's respawn rule takes away on death plus 0.5, plus 0.25 per kill, capped at what dying would cost the killer at that moment.
 - **Scripted builds (phases A to C).** Each life is given a target tank class and a 33-point stat allocation, drawn from four templates with noise. Both are shown in the observation and applied automatically as levels allow; the stat and upgrade actions are masked off. Scripted bots get builds the same way.
-- **Start levels.** 40% of lives start at a random level from 1 to 45, so late-game tanks are practised. In duels both tanks start within 6 levels of a level drawn for that arena.
+- **Start levels.** 40% of lives start at a random level from 1 to 45, so late-game tanks are practised. In duels both tanks start within 6 levels of a level drawn for that arena. The score a random start level hands out is not paid to whoever kills that tank, so kills are not a jackpot.
 - **Truce watch.** `behaviour/truce_time` is the share of time a tank spends within 600 units of another one more than 30 seconds after either last hurt the other. It should stay near zero.
 
 Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`, `eval/`, `notes.md`). Continue a run with `--resume runs/<run> --total-steps <new total>`; the weights, step count, phase and past versions carry over, the optimizer starts fresh. The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`; the `arena_*` groups split results by arena type and by who drives the tank.
