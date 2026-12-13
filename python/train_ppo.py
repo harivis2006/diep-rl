@@ -198,7 +198,12 @@ def main():
     env, N, buf = open_phase(phase, "resumed" if args.resume else "start")
     print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
-    L = torch.from_numpy(env.learner_rows).to(dev)
+
+    def row_tensors():
+        return (torch.from_numpy(env.learner_rows).to(dev), torch.from_numpy(env.past_rows).to(dev),
+                torch.from_numpy(env.past_arena).to(dev),
+                torch.zeros((env.n_rows, ds.N_HEADS), dtype=torch.long, device=dev))
+    L, PR, PA, act_all = row_tensors()
     t0, it = time.time(), 0
     next_ckpt = (steps // args.ckpt_every + 1) * args.ckpt_every
     next_resample = steps + args.pool_resample
@@ -208,7 +213,6 @@ def main():
     spent = {"simulator": 0.0, "choosing actions": 0.0, "past selves": 0.0, "weight updates": 0.0}
     m_time = {}
     agg = {"agents": [], "bots": []}
-    actions = cur.new_actions(env.n_rows)
     try:
         while steps < args.total_steps:
             it += 1
@@ -219,14 +223,18 @@ def main():
             obs_np, mask_np = env.obs, env.masks
             for t in range(T):
                 tm0 = time.perf_counter()
-                obs = torch.from_numpy(obs_np).to(dev)[L]      # copy everything, pick the learner rows on the device
-                masks = torch.from_numpy(mask_np).to(dev)[L]
+                obs_all = torch.from_numpy(obs_np).to(dev)     # copy everything, pick rows on the device
+                masks_all = torch.from_numpy(mask_np).to(dev)
+                obs, masks = obs_all[L], masks_all[L]
                 with torch.no_grad(), amp:
                     a, logp, _, v = act(net, obs, masks)
                 buf["obs"][t], buf["mask"][t], buf["act"][t], buf["logp"][t], buf["val"][t] = obs, masks, a, logp, v
-                actions[env.learner_rows] = a.cpu().numpy()
+                act_all[L] = a
+                if dev.type == "cuda":
+                    torch.cuda.synchronize()
                 tm1 = time.perf_counter()
-                pool.act(obs_np, mask_np, env.past_rows, env.past_arena, actions)
+                pool.act_t(obs_all, masks_all, PR, PA, act_all, amp)
+                actions = act_all.cpu().numpy().astype(np.int32)
                 tm2 = time.perf_counter()
                 obs_np, r, term, trunc, mask_np = env.step(actions)
                 tm3 = time.perf_counter()
@@ -413,8 +421,7 @@ def main():
                 env.close()
                 env, N, buf = open_phase(want, why)
                 ret_acc = np.zeros(N)
-                L = torch.from_numpy(env.learner_rows).to(dev)
-                actions = cur.new_actions(env.n_rows)
+                L, PR, PA, act_all = row_tensors()
                 phase_start = steps
                 agg = {"agents": [], "bots": []}
     except KeyboardInterrupt:
