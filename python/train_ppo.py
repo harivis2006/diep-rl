@@ -120,6 +120,9 @@ def main():
     ap.add_argument("--clip", type=float, default=0.2)
     ap.add_argument("--ent-coef", type=float, default=0.01)
     ap.add_argument("--vf-coef", type=float, default=0.5)
+    ap.add_argument("--max-grad-norm", type=float, default=0.5)
+    ap.add_argument("--lr-floor", type=float, default=0.0, help="the learning rate decays linearly to this "
+                                                                 "fraction of --lr by --total-steps")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--amp", action="store_true", help="mixed precision on CUDA (faster; off by default)")
     ap.add_argument("--compile", action="store_true", help="torch.compile the network (faster on CUDA after a "
@@ -232,7 +235,7 @@ def main():
             it += 1
             frac = 1 - steps / args.total_steps
             for g in opt.param_groups:
-                g["lr"] = args.lr * frac
+                g["lr"] = args.lr * max(frac, args.lr_floor)
             policy.eval()
             obs_np, mask_np = env.obs, env.masks
             for t in range(T):
@@ -301,7 +304,7 @@ def main():
                     loss = pg + args.vf_coef * vl - args.ent_coef * ent.mean()
                     opt.zero_grad()
                     loss.backward()
-                    gnorms.append(float(nn.utils.clip_grad_norm_(policy.parameters(), 0.5)))
+                    gnorms.append(float(nn.utils.clip_grad_norm_(policy.parameters(), args.max_grad_norm)))
                     opt.step()
                     with torch.no_grad():
                         lr_ = newlogp - flp[idx]

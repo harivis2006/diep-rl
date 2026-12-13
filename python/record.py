@@ -12,7 +12,7 @@ import torch
 
 import diepsim as ds
 from diepsim import curriculum as cur
-from diepsim.policy import Policy, act, masked_logits
+from diepsim.policy import act, load_policy, masked_logits
 
 
 def main():
@@ -31,9 +31,7 @@ def main():
     env = ds.VecEnv(n_envs=1, seed=args.seed, **cfg)
     policy = None
     if args.policy:
-        policy = Policy()
-        policy.load_state_dict(torch.load(args.policy, map_location="cpu"))
-        policy.eval()
+        policy = load_policy(args.policy)
     env.record(args.out, args.seed)
     obs = env.reset(seed=args.seed)
     rng = np.random.default_rng(args.seed)

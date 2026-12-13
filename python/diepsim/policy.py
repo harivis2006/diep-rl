@@ -11,14 +11,22 @@ import torch.nn as nn
 from . import ACTION_DIMS, K_PROJ, K_SHAPES, K_TANKS, OBS_SELF, PROJ_F, SHAPE_F, TANK_F
 
 
+# Nearest tanks, projectiles and shapes whose raw features also go straight into the trunk, in
+# distance order. Pooling alone hides which entity is closest, and a supervised test showed the
+# network learns "aim at the nearest shape" about ten times faster with them (docs/training-log.md).
+ORDERED = (2, 4, 4)
+
+
 class Policy(nn.Module):
-    def __init__(self, hidden=256, ent=64):
+    def __init__(self, hidden=256, ent=64, ordered=ORDERED):
         super().__init__()
+        self.ordered = tuple(ordered)
+        n_ord = self.ordered[0] * TANK_F + self.ordered[1] * PROJ_F + self.ordered[2] * SHAPE_F
         self.self_enc = nn.Sequential(nn.Linear(OBS_SELF, 128), nn.ReLU(), nn.Linear(128, 128), nn.ReLU())
         self.tank_enc = nn.Sequential(nn.Linear(TANK_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
         self.proj_enc = nn.Sequential(nn.Linear(PROJ_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
         self.shape_enc = nn.Sequential(nn.Linear(SHAPE_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
-        self.trunk = nn.Sequential(nn.Linear(128 + 6 * ent, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU())
+        self.trunk = nn.Sequential(nn.Linear(128 + 6 * ent + n_ord, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU())
         self.heads = nn.ModuleList([nn.Linear(hidden, d) for d in ACTION_DIMS])
         self.value = nn.Linear(hidden, 1)
         for h in self.heads:
@@ -46,7 +54,9 @@ class Policy(nn.Module):
         z = torch.cat([self.self_enc(s),
                        self.pool(self.tank_enc(t), t[..., -1]),
                        self.pool(self.proj_enc(p), p[..., -1]),
-                       self.pool(self.shape_enc(h), h[..., -1])], -1)
+                       self.pool(self.shape_enc(h), h[..., -1]),
+                       t[:, :self.ordered[0]].flatten(1), p[:, :self.ordered[1]].flatten(1),
+                       h[:, :self.ordered[2]].flatten(1)], -1)
         z = self.trunk(z)
         return [hd(z) for hd in self.heads], self.value(z).squeeze(-1)
 
@@ -77,7 +87,10 @@ def load_policy(path, device="cpu"):
     sd = torch.load(path, map_location=device)
     if isinstance(sd, dict) and "state_dict" in sd:
         sd = sd["state_dict"]
+    n_in = sd["trunk.0.weight"].shape[1]
     policy = Policy().to(device)
+    if n_in != policy.trunk[0].in_features:      # checkpoint from before the ordered nearest entities
+        policy = Policy(ordered=(0, 0, 0)).to(device)
     policy.load_state_dict(sd)
     policy.eval()
     return policy
