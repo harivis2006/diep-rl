@@ -139,7 +139,9 @@ static int check_invariants(Env *e, const char **why) {
         if (!isfinite(t->x) || !isfinite(t->y) || !isfinite(t->vx) || !isfinite(t->vy)) { *why = "non-finite position"; return 0; }
         if (!isfinite(t->health) || t->health < 0) { *why = "bad health"; return 0; }
         if (t->death_frame < 0 && t->health > t->max_health * 1.0001f + 1e-3f) { *why = "health above max"; return 0; }
-        if (!(t->flags & F_ESCAPE_ARENA) && (fabsf(t->x) > lim + 60 || fabsf(t->y) > lim + 60)) { *why = "entity outside arena"; return 0; }
+        /* a drone fired past the edge this tick is pulled back on its first own tick */
+        int fresh = IS_DRONE(t->kind) && t->spawn_tick == e->tick;
+        if (!fresh && !(t->flags & F_ESCAPE_ARENA) && (fabsf(t->x) > lim + 60 || fabsf(t->y) > lim + 60)) { *why = "entity outside arena"; return 0; }
         if ((t->flags & F_ESCAPE_ARENA) && (fabsf(t->x) > lim + 20000 || fabsf(t->y) > lim + 20000)) { *why = "projectile escaped far away"; return 0; }
         if (t->kind == K_TANK && (t->player < 0 || t->player >= e->n_players)) { *why = "tank without player"; return 0; }
         if (t->kind >= N_KINDS) { *why = "unknown entity kind"; return 0; }
