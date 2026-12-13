@@ -93,7 +93,7 @@ static void test_replay(void) {
     diep_start(&e, seed);
     FILE *f = fopen(path, "wb");
     CHECK(f, "cannot write %s", path);
-    fwrite("DIEPRPL1", 1, 8, f);
+    fwrite("DIEPRPL2", 1, 8, f);
     fwrite(&seed, sizeof seed, 1, f);
     fwrite(&c, sizeof c, 1, f);
     Rng r;
@@ -111,7 +111,7 @@ static void test_replay(void) {
     char magic[8];
     uint64_t s2;
     DiepConfig c2;
-    CHECK(fread(magic, 1, 8, f) == 8 && !memcmp(magic, "DIEPRPL1", 8), "bad magic");
+    CHECK(fread(magic, 1, 8, f) == 8 && !memcmp(magic, "DIEPRPL2", 8), "bad magic");
     CHECK(fread(&s2, sizeof s2, 1, f) == 1 && fread(&c2, sizeof c2, 1, f) == 1, "bad header");
     Env g;
     Bufs bg;

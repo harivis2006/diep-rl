@@ -96,48 +96,60 @@ static void summarize(DiepLog *s, float *out) {
     out[6] = s->sum_len > 0 ? s->sum_gain / s->sum_len * TPS * 60.0f : 0;
 }
 
-/* out[0..6] agents, out[7..13] bots: lives, mean return, mean life ticks, mean peak score,
- * mean kills, mean final level, score gained per minute alive. Clears the logs. */
+/* Mark agent slots as group 1 (their lives are logged separately, e.g. frozen opponents).
+ * pattern has one byte per agent slot and applies to every arena. */
+void vec_set_groups(VecEnv *v, const uint8_t *pattern) {
+    for (int i = 0; i < v->n_envs; i++)
+        for (int a = 0; a < v->envs[i].cfg.n_agents; a++) v->envs[i].group[a] = pattern[a];
+}
+
+static void log_add(DiepLog *a, DiepLog *l) {
+    a->n += l->n; a->sum_return += l->sum_return; a->sum_len += l->sum_len; a->sum_score += l->sum_score;
+    a->sum_kills += l->sum_kills; a->sum_level += l->sum_level; a->sum_gain += l->sum_gain;
+    memset(l, 0, sizeof *l);
+}
+
+/* out[0..6] agents, out[7..13] scripted bots, out[14..20] group-1 agents: lives, mean return,
+ * mean life ticks, mean peak score, mean kills, mean final level, score gained per minute alive.
+ * Clears the logs. */
 void vec_get_log(VecEnv *v, float *out) {
-    DiepLog a = {0}, b = {0};
+    DiepLog a = {0}, b = {0}, o = {0};
     for (int i = 0; i < v->n_envs; i++) {
-        DiepLog *l = &v->envs[i].log, *m = &v->envs[i].bot_log;
-        a.n += l->n; a.sum_return += l->sum_return; a.sum_len += l->sum_len; a.sum_score += l->sum_score;
-        a.sum_kills += l->sum_kills; a.sum_level += l->sum_level; a.sum_gain += l->sum_gain;
-        b.n += m->n; b.sum_return += m->sum_return; b.sum_len += m->sum_len; b.sum_score += m->sum_score;
-        b.sum_kills += m->sum_kills; b.sum_level += m->sum_level; b.sum_gain += m->sum_gain;
-        memset(l, 0, sizeof *l);
-        memset(m, 0, sizeof *m);
+        log_add(&a, &v->envs[i].log);
+        log_add(&b, &v->envs[i].bot_log);
+        log_add(&o, &v->envs[i].opp_log);
     }
     summarize(&a, out);
     summarize(&b, out + 7);
+    summarize(&o, out + 14);
 }
 
-/* Behaviour totals over the lives finished since the last call: one DiepBeh
- * (as floats) for agents, then one for scripted bots. Clears them. */
+/* Behaviour totals over the lives finished since the last call: one DiepBeh (as floats) for
+ * agents, one for scripted bots, one for group-1 agents. Clears them. */
 int diep_beh_size(void) { return (int)(sizeof(DiepBeh) / sizeof(float)); }
 void vec_get_behaviour(VecEnv *v, float *out) {
     int n = diep_beh_size();
-    memset(out, 0, sizeof(float) * 2 * n);
+    memset(out, 0, sizeof(float) * 3 * n);
     for (int i = 0; i < v->n_envs; i++) {
-        float *a = (float *)&v->envs[i].beh, *b = (float *)&v->envs[i].bot_beh;
-        for (int k = 0; k < n; k++) { out[k] += a[k]; out[n + k] += b[k]; }
-        memset(a, 0, sizeof(DiepBeh));
-        memset(b, 0, sizeof(DiepBeh));
+        float *src[3] = {(float *)&v->envs[i].beh, (float *)&v->envs[i].bot_beh, (float *)&v->envs[i].opp_beh};
+        for (int g = 0; g < 3; g++) {
+            for (int k = 0; k < n; k++) out[g * n + k] += src[g][k];
+            memset(src[g], 0, sizeof(DiepBeh));
+        }
     }
 }
 
-/* obs layout: OBS_SELF, K_TANKS, TANK_F, K_PROJ, PROJ_F, K_SHAPES, SHAPE_F */
+/* obs layout: OBS_SELF, K_TANKS, TANK_F, K_PROJ, PROJ_F, K_SHAPES, SHAPE_F, OBS_BUILD */
 void diep_obs_layout(int *out) {
     out[0] = OBS_SELF; out[1] = K_TANKS; out[2] = TANK_F; out[3] = K_PROJ;
-    out[4] = PROJ_F; out[5] = K_SHAPES; out[6] = SHAPE_F;
+    out[4] = PROJ_F; out[5] = K_SHAPES; out[6] = SHAPE_F; out[7] = OBS_BUILD;
 }
 
 /* Record env 0 as seed + config + per-step actions, replayable in the viewer. */
 int vec_record(VecEnv *v, const char *path, uint64_t seed) {
     v->replay = fopen(path, "wb");
     if (!v->replay) return -1;
-    fwrite("DIEPRPL1", 1, 8, v->replay);
+    fwrite("DIEPRPL2", 1, 8, v->replay);
     fwrite(&seed, sizeof seed, 1, v->replay);
     fwrite(&v->envs[0].cfg, sizeof(DiepConfig), 1, v->replay);
     return 0;
@@ -153,7 +165,7 @@ void vec_stop_record(VecEnv *v) {
 /* ------------------------------------------------------------------ */
 
 #define EXPORT_ENT_F 21
-#define EXPORT_PL_F 63
+#define EXPORT_PL_F 73
 int diep_export_ent_f(void) { return EXPORT_ENT_F; }
 int diep_export_pl_f(void) { return EXPORT_PL_F; }
 int diep_max_players(void) { return MAX_PLAYERS; }
@@ -210,6 +222,10 @@ int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players
         /* auto turrets: count, angle of the ring they sit on (Auto 3/5), world angle of each turret barrel */
         o[56] = (float)d->n_auto; o[57] = e->turret_rot[pi];
         for (int k = 0; k < MAX_TURRETS; k++) o[58 + k] = k < d->n_auto ? e->turrets[pi][k].angle : 0.0f;
+        /* scripted build of this life: on flag, target tank, target stat points */
+        int bon = e->cfg.scripted_builds && p->build_tank >= 0;
+        o[63] = (float)bon; o[64] = bon ? (float)p->build_tank : -1.0f;
+        for (int k = 0; k < N_STATS; k++) o[65 + k] = bon ? (float)p->build_stats[k] : 0.0f;
     }
     return n;
 }

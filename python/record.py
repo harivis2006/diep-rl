@@ -1,7 +1,7 @@
 """Play a trained policy (or random actions) in one arena and record a replay.
 
-    python python/record.py --policy runs/farm/policy.pt --out build/farm.rpl --minutes 3
-    ./build/viewer replay build/farm.rpl
+    python python/record.py --policy runs/<run>/policy.pt --arena small_ffa --out build/game.rpl --minutes 3
+    ./build/viewer replay build/game.rpl
 
 Also prints the per-life stats of agents and scripted bots for that game.
 """
@@ -11,20 +11,22 @@ import numpy as np
 import torch
 
 import diepsim as ds
-from train_ppo import PRESETS, Policy, act
+from diepsim import curriculum as cur
+from diepsim.policy import Policy, act, masked_logits
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy")
-    ap.add_argument("--preset", default="farm", choices=list(PRESETS))
+    ap.add_argument("--arena", default="small_ffa", choices=list(cur.SCENARIOS), help="arena type from the curriculum")
+    ap.add_argument("--learned-builds", action="store_true", help="the policy picks its own upgrades (phase D)")
     ap.add_argument("--out", default="build/game.rpl")
     ap.add_argument("--minutes", type=float, default=3.0)
     ap.add_argument("--seed", type=int, default=12345)
     ap.add_argument("--greedy", action="store_true", help="take the most likely action")
     args = ap.parse_args()
 
-    cfg = dict(PRESETS[args.preset])
+    cfg = cur.scenario_config(args.arena, scripted_builds=0 if args.learned_builds else 1)
     cfg["max_ticks"] = 0
     env = ds.VecEnv(n_envs=1, seed=args.seed, **cfg)
     policy = None
@@ -44,7 +46,6 @@ def main():
                 o = torch.from_numpy(obs.copy())
                 m = torch.from_numpy(env.masks.copy())
                 if args.greedy:
-                    from train_ppo import masked_logits
                     logits, _ = policy(o)
                     a = torch.stack([l.argmax(-1) for l in masked_logits(logits, m)], 1).numpy()
                 else:

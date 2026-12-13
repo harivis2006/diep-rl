@@ -37,7 +37,7 @@ def read_replay(path):
     """Returns (seed, DiepConfig, actions[steps, n_agents, N_HEADS])."""
     with open(path, "rb") as f:
         data = f.read()
-    if data[:8] != b"DIEPRPL1":
+    if data[:8] != b"DIEPRPL2":
         raise ValueError("not a diepsim replay")
     seed = struct.unpack_from("<Q", data, 8)[0]
     size = ctypes.sizeof(ds.DiepConfig)
@@ -51,7 +51,7 @@ def read_replay(path):
 def write_replay(path, seed, cfg, actions):
     """Write a recording in the same format the simulator's own recorder uses."""
     with open(path, "wb") as f:
-        f.write(b"DIEPRPL1")
+        f.write(b"DIEPRPL2")
         f.write(struct.pack("<Q", int(seed)))
         f.write(bytes(cfg))
         for a in actions:
@@ -107,6 +107,8 @@ class GameSession:
                 pol_b, label_b = self._load(msg.get("rival_run"), msg.get("rival_checkpoint"))
         if mode == "play" and pol_a is None:
             cfg["n_agents"] = 1
+        if pol_a is not None:      # the settings this policy was trained with (e.g. scripted builds)
+            cfg.update(self.store.env_flags(msg.get("run")))
         names = roles = None
         if mode == "replay":
             path = self._replay_path(msg["file"])

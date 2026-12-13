@@ -1,36 +1,34 @@
-"""Minimal PPO for diepsim (CleanRL-style, single file).
+"""PPO trainer for diepsim (single file, CleanRL-style).
 
-Entity-structured policy: per-type entity MLPs with masked max/mean pooling,
-a shared trunk, one categorical head per action dimension, and action masks
-on the stat and tank-upgrade heads. Runs on CPU or Apple MPS; for real runs
-use a CUDA box (or port the env into PufferLib's trainer).
+Trains one policy on a mix of arena types (farming, duels, small and full
+free-for-all) that shifts from phase to phase; see python/diepsim/curriculum.py.
+In every arena some tanks are the learner, some are frozen past versions of it,
+and some are scripted bots. Only the learner's tanks produce training data.
 
-Farming gate (step 3 of the plan):
-    python python/train_ppo.py --preset farm --total-steps 30_000_000
-compares the agents' score gained per minute alive against the scripted
-nearest-shape farmer bots sharing the same arenas.
+    python python/train_ppo.py --preset A-control --total-steps 50_000_000
+
+The phase advances on its own when its gate is met (--no-auto-advance to turn
+that off), or when the monitor (or you) writes {"phase": "<name>"} to
+control.json in the run directory.
+
+Runs on CPU or Apple MPS; for long runs use a CUDA box.
 """
 import argparse
+import json
 import os
 import time
 
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 
 import diepsim as ds
+from diepsim import curriculum as cur
 from diepsim.policy import Policy, act, masked_logits  # noqa: F401 (re-exported)
 from diepsim.runlog import RunLogger
 
-PRESETS = {
-    # small arenas full of shapes; agents share them with scripted farmer bots
-    "farm": dict(arena_size=4000.0, n_shapes=70, n_agents=4, n_bots=2, bot_kind="farmer",
-                 w_score=0.01, w_kill=0.0, w_death=1.0, max_ticks=25 * 60 * 4, frameskip=4),
-    # first combat stage: hunters and farmers, kill bonus on
-    "ladder": dict(arena_size=5000.0, n_shapes=70, n_agents=4, n_bots=4, bot_kind="mixed",
-                   w_score=0.01, w_kill=1.0, w_death=1.0, max_ticks=25 * 60 * 6, frameskip=4),
-}
+# what the monitor's "New run" form offers: the phase to start in
+PRESETS = {name: dict(about=ph["about"], mix=ph["mix"], gate=ph["gate"]) for name, ph in cur.PHASES.items()}
 
 
 class RunningStd:
@@ -50,11 +48,61 @@ class RunningStd:
         return float(np.sqrt(self.var) + 1e-8)
 
 
+class Gate:
+    """Decides when a phase's exit condition has held for long enough.
+
+    Works on the statistics of the last `window` log points:
+      A-control  learner >= farmer bot on score per minute and on life length, in farming arenas
+      B-combat   in duels, learner out-scores past selves by 15% and out-scores the hunter bot
+    Later phases are advanced by hand.
+    """
+
+    def __init__(self, window=20):
+        self.window = window
+        self.hist = []
+
+    def reset(self):
+        self.hist = []
+
+    def update(self, phase, by_group):
+        self.hist.append(by_group)
+        self.hist = self.hist[-self.window:]
+        rows = lambda g, who: [r for h in self.hist for r in h.get(g, {}).get(who, [])]
+        vals = {}
+        if phase == "A-control":
+            a, b = rows("farm", "agents"), rows("farm", "bots")
+            vals["score_vs_farmer_bot"] = _ratio(cur.score_per_min(a), cur.score_per_min(b))
+            vals["survival_vs_farmer_bot"] = _ratio(cur.weighted_mean(a, "life_ticks"), cur.weighted_mean(b, "life_ticks"))
+            need = {"score_vs_farmer_bot": 1.0, "survival_vs_farmer_bot": 1.0}
+        elif phase == "B-combat":
+            a, o, b = rows("duel", "agents"), rows("duel", "opponents"), rows("duel", "bots")
+            vals["score_vs_past_selves"] = _ratio(cur.score_per_min(a), cur.score_per_min(o))
+            vals["score_vs_hunter_bot"] = _ratio(cur.score_per_min(a), cur.score_per_min(b))
+            need = {"score_vs_past_selves": 1.15, "score_vs_hunter_bot": 1.0}
+        else:
+            return {}, False
+        full = len(self.hist) >= self.window
+        ok = full and all(vals[k] == vals[k] and vals[k] >= need[k] for k in need)
+        return {k: v / need[k] for k, v in vals.items()}, ok
+
+
+def _ratio(a, b):
+    return a / b if b and b == b and a == a else float("nan")
+
+
+def read_control(run_dir):
+    try:
+        with open(os.path.join(run_dir, "control.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--preset", default="farm", choices=list(PRESETS))
-    ap.add_argument("--total-steps", type=int, default=20_000_000)
-    ap.add_argument("--n-envs", type=int, default=96)
+    ap.add_argument("--preset", default="A-control", choices=list(cur.PHASES), help="phase to start in")
+    ap.add_argument("--total-steps", type=int, default=50_000_000)
+    ap.add_argument("--agents", type=int, default=768, help="learning tanks across all arenas (approximate)")
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--horizon", type=int, default=64)
     ap.add_argument("--minibatches", type=int, default=8)
@@ -67,21 +115,30 @@ def main():
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--out", default=None, help="run directory (default runs/<preset>-<time>)")
+    ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
     ap.add_argument("--log-every", type=int, default=5, help="iterations between log points")
-    ap.add_argument("--ckpt-every", type=int, default=2_000_000, help="steps between checkpoints")
-    ap.add_argument("--resume", default=None, help="run directory to continue (loads its policy.pt and step count; "
-                                                   "the optimizer starts fresh)")
+    ap.add_argument("--ckpt-every", type=int, default=2_000_000, help="steps between checkpoints; each one also "
+                                                                      "joins the pool of past selves")
+    ap.add_argument("--pool-size", type=int, default=16, help="past selves kept (plus the first checkpoint)")
+    ap.add_argument("--pool-active", type=int, default=4, help="past selves in play at any one time")
+    ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
+    ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
+    ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
+    ap.add_argument("--resume", default=None, help="run directory to continue (loads its policy.pt, step count, "
+                                                   "phase and past selves; the optimizer starts fresh)")
     args = ap.parse_args()
-    start_step = 0
+    start_step, phase = 0, args.preset
     if args.resume:
-        import json
         args.out = args.resume
         try:
-            start_step = int(json.load(open(os.path.join(args.resume, "status.json")))["steps"])
+            st = json.load(open(os.path.join(args.resume, "status.json")))
+            start_step = int(st["steps"])
+            phase = st.get("phase") or phase
         except (OSError, ValueError, KeyError):
             start_step = 0
+        if phase not in cur.PHASES:
+            phase = args.preset
     if args.out is None:
         args.out = os.path.join("runs", f"{args.preset}-{time.strftime('%m%d-%H%M%S')}")
 
@@ -89,35 +146,60 @@ def main():
     torch.set_num_threads(max(1, os.cpu_count() - args.threads))
     dev = torch.device(args.device)
     os.makedirs(args.out, exist_ok=True)
-    env = ds.VecEnv(n_envs=args.n_envs, threads=args.threads, seed=args.seed, **PRESETS[args.preset])
-    N, T = env.num_agents, args.horizon
     policy = Policy().to(dev)
     if args.resume:
         policy.load_state_dict(torch.load(os.path.join(args.resume, "policy.pt"), map_location=dev))
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
     n_params = sum(p.numel() for p in policy.parameters())
-    run = RunLogger(args.out, dict(vars(args), env=PRESETS[args.preset]), args.total_steps, name=args.name,
-                    start_step=start_step, extra=dict(preset=args.preset, n_params=n_params, agents=N, device=str(dev),
-                               torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS))
-    print(f"preset {args.preset}: {args.n_envs} arenas x {env.n_agents} agents = {N} agents, "
-          f"{n_params:,} params, device {dev}")
+    run = RunLogger(args.out, dict(vars(args), reward=cur.REWARD), args.total_steps, name=args.name,
+                    start_step=start_step,
+                    extra=dict(preset=args.preset, n_params=n_params, agents=args.agents, device=str(dev),
+                               torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS,
+                               curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
+    pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed)
+    if args.resume:
+        pool.load_dir(os.path.join(args.out, "checkpoints"))
+    steps = start_step
+    if not pool.members:
+        run.checkpoint(steps, policy.state_dict())      # the starting policy is the first past self
+        pool.add(steps, policy.state_dict())
+    gate = Gate()
+    control_seen = read_control(args.out).get("t")
+    T = args.horizon
 
-    obs_b = torch.zeros((T, N, ds.OBS_SIZE), device=dev)
-    mask_b = torch.zeros((T, N, ds.MASK_SIZE), dtype=torch.uint8, device=dev)
-    act_b = torch.zeros((T, N, ds.N_HEADS), dtype=torch.long, device=dev)
-    logp_b = torch.zeros((T, N), device=dev)
-    val_b = torch.zeros((T, N), device=dev)
-    rew_b = torch.zeros((T, N), device=dev)
-    done_b = torch.zeros((T, N), device=dev)
+    def open_phase(name, why):
+        """Build the arenas of a phase and everything sized by its number of learning tanks."""
+        nonlocal phase
+        phase = name
+        env = cur.MultiEnv(name, agents=args.agents, threads=args.threads, seed=args.seed + steps % 100003)
+        N = len(env.learner_rows)
+        b = dict(obs=torch.zeros((T, N, ds.OBS_SIZE), device=dev),
+                 mask=torch.zeros((T, N, ds.MASK_SIZE), dtype=torch.uint8, device=dev),
+                 act=torch.zeros((T, N, ds.N_HEADS), dtype=torch.long, device=dev),
+                 logp=torch.zeros((T, N), device=dev), val=torch.zeros((T, N), device=dev),
+                 rew=torch.zeros((T, N), device=dev), done=torch.zeros((T, N), device=dev))
+        env.reset()
+        flags = cur.phase_env_flags(name)
+        run.set_info(phase=name, phase_started=steps, phase_about=cur.PHASES[name]["about"],
+                     phase_gate=cur.PHASES[name]["gate"], env_flags=flags, arenas=env.describe())
+        run.event("phase", f"phase {name}: {why}", phase=name, arenas=env.describe())
+        gate.reset()
+        print(f"phase {name} ({why}): " + ", ".join(f"{d['arenas']} x {d['scenario']}" for d in env.describe())
+              + f" = {N} learning tanks, {env.n_rows - N} past-self tanks")
+        return env, N, b
+
+    env, N, buf = open_phase(phase, "resumed" if args.resume else "start")
+    print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
-
-    obs = torch.from_numpy(env.reset(seed=args.seed).copy()).to(dev)
-    masks = torch.from_numpy(env.masks.copy()).to(dev)
-    steps, t0, it = start_step, time.time(), 0
-    next_ckpt = (start_step // args.ckpt_every + 1) * args.ckpt_every
-    t_log, s_log = t0, start_step
+    L = torch.from_numpy(env.learner_rows)
+    t0, it = time.time(), 0
+    next_ckpt = (steps // args.ckpt_every + 1) * args.ckpt_every
+    next_resample = steps + args.pool_resample
+    phase_start = steps
+    t_log, s_log = t0, steps
     seen_tanks = set()
     agg = {"agents": [], "bots": []}
+    actions = cur.new_actions(env.n_rows)
     try:
         while steps < args.total_steps:
             it += 1
@@ -125,20 +207,27 @@ def main():
             for g in opt.param_groups:
                 g["lr"] = args.lr * frac
             policy.eval()
+            obs_np, mask_np = env.obs, env.masks
             for t in range(T):
+                obs = torch.from_numpy(obs_np[env.learner_rows]).to(dev)
+                masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
                 with torch.no_grad():
                     a, logp, _, v = act(policy, obs, masks)
-                obs_b[t], mask_b[t], act_b[t], logp_b[t], val_b[t] = obs, masks, a, logp, v
-                o, r, term, trunc, m = env.step(a.cpu().numpy())
-                done = np.logical_or(term, trunc)
+                buf["obs"][t], buf["mask"][t], buf["act"][t], buf["logp"][t], buf["val"][t] = obs, masks, a, logp, v
+                actions[env.learner_rows] = a.cpu().numpy()
+                pool.act(obs_np, mask_np, env.past_rows, env.past_arena, actions)
+                obs_np, r, term, trunc, mask_np = env.step(actions)
+                r = r[env.learner_rows]
+                done = np.logical_or(term, trunc)[env.learner_rows]
                 ret_acc = ret_acc * args.gamma + r
                 ret_rms.update(ret_acc)
                 ret_acc[done] = 0
-                rew_b[t] = torch.from_numpy(r / ret_rms.std).to(dev)
-                done_b[t] = torch.from_numpy(done.astype(np.float32)).to(dev)
-                obs = torch.from_numpy(o.copy()).to(dev)
-                masks = torch.from_numpy(m.copy()).to(dev)
+                buf["rew"][t] = torch.from_numpy(r / ret_rms.std).to(dev)
+                buf["done"][t] = torch.from_numpy(done.astype(np.float32)).to(dev)
             steps += T * N
+            obs = torch.from_numpy(obs_np[env.learner_rows]).to(dev)
+            masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
+            rew_b, val_b, done_b = buf["rew"], buf["val"], buf["done"]
             with torch.no_grad():
                 _, _, _, next_v = act(policy, obs, masks)
                 adv = torch.zeros_like(rew_b)
@@ -153,8 +242,8 @@ def main():
 
             policy.train()
             B = T * N
-            fo, fm, fa = obs_b.reshape(B, -1), mask_b.reshape(B, -1), act_b.reshape(B, -1)
-            flp, fadv, fret, fval = logp_b.reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
+            fo, fm, fa = buf["obs"].reshape(B, -1), buf["mask"].reshape(B, -1), buf["act"].reshape(B, -1)
+            flp, fadv, fret, fval = buf["logp"].reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
             mb = B // args.minibatches
             kls, clipfracs, gnorms = [], [], []
             for _ in range(args.epochs):
@@ -178,15 +267,17 @@ def main():
                         kls.append(float(((ratio - 1) - lr_).mean()))
                         clipfracs.append(float(((ratio - 1).abs() > args.clip).float().mean()))
 
-            lg = env.log()
-            for k in agg:
-                if lg[k]["lives"] > 0:
-                    agg[k].append(lg[k])
+            by_group, beh = env.logs()
+            for who in agg:
+                agg[who].append([r for g in by_group.values() for r in g[who]])
+                agg[who] = agg[who][-20:]
+            gate_vals, gate_ok = gate.update(phase, by_group)
             if it % args.log_every == 0:
                 def mean(key, who):
-                    xs = agg[who][-20:]
-                    w = sum(x["lives"] for x in xs)
-                    return sum(x[key] * x["lives"] for x in xs) / w if w else float("nan")
+                    return cur.weighted_mean([r for rows in agg[who] for r in rows], key)
+
+                def spm(who):
+                    return cur.score_per_min([r for rows in agg[who] for r in rows])
                 now = time.time()
                 sps = (steps - s_log) / max(now - t_log, 1e-9)
                 t_log, s_log = now, steps
@@ -197,8 +288,8 @@ def main():
                     head_ent = [float(torch.distributions.Categorical(logits=l).entropy().mean())
                                 for l in masked_logits(lg_, fm[:4096])]
                 m = {
-                    "game/score_per_min.agent": mean("score_per_min", "agents"),
-                    "game/score_per_min.scripted bot": mean("score_per_min", "bots"),
+                    "game/score_per_min.agent": spm("agents"),
+                    "game/score_per_min.scripted bot": spm("bots"),
                     "game/peak_score.agent": mean("peak_score", "agents"),
                     "game/peak_score.scripted bot": mean("peak_score", "bots"),
                     "game/level_at_death.agent": mean("level", "agents"),
@@ -219,11 +310,24 @@ def main():
                     "ppo/reward_scale": ret_rms.std,
                     "entropy/total": ent.mean().item(),
                     "perf/steps_per_second": sps,
+                    "curriculum/phase_number": cur.PHASE_ORDER.index(phase) + 1,
+                    "curriculum/past_selves_in_pool": len(pool.candidates()),
                 }
+                for g, share in cur.group_shares(phase).items():
+                    m[f"curriculum/share_of_learning_tanks.{cur.GROUP_TITLES[g]}"] = share
+                for k, v in gate_vals.items():
+                    m[f"curriculum/gate_progress.{k}"] = v     # 1.0 = this part of the gate is met
+                # the same life statistics, split by arena type and by who drives the tank
+                for g, rows in by_group.items():
+                    for who, tag in (("agents", "agent"), ("opponents", "past self"), ("bots", "scripted bot")):
+                        if not rows[who]:
+                            continue
+                        m[f"arena_{g}/score_per_min.{tag}"] = cur.score_per_min(rows[who])
+                        m[f"arena_{g}/life_seconds.{tag}"] = cur.weighted_mean(rows[who], "life_ticks") / 25
+                        m[f"arena_{g}/kills_per_life.{tag}"] = cur.weighted_mean(rows[who], "kills")
                 for hname, he in zip(ds.HEAD_NAMES, head_ent):
                     m[f"entropy/by_head.{hname}"] = he
-                beh = env.behaviour()
-                for who, tag in (("agents", "agent"), ("bots", "scripted bot")):
+                for who, tag in (("agents", "agent"), ("opponents", "past self"), ("bots", "scripted bot")):
                     b = beh[who]
                     life = max(b["life_ticks"], 1.0)
                     if b["lives"] <= 0:
@@ -235,6 +339,8 @@ def main():
                     m[f"behaviour/damage_taken_per_min.{tag}"] = b["dmg_taken"] / life * 1500
                     gain = b["gain_shapes"] + b["gain_kills"]
                     m[f"behaviour/score_share_from_kills.{tag}"] = b["gain_kills"] / gain if gain > 0 else 0.0
+                    # time spent close to another tank long after either last hurt the other
+                    m[f"behaviour/truce_time.{tag}"] = b["peace_ticks"] / life
                 b = beh["agents"]
                 if b["lives"] > 0:
                     for cause, cnt in b["cause"].items():
@@ -248,13 +354,39 @@ def main():
                     for tid in sorted(seen_tanks):
                         m[f"build/tank_class_at_end_of_life.{ds.TANK_NAMES[tid]}"] = b["tanks"][tid] / b["lives"]
                 run.metrics(steps, m)
-                print(f"{steps / 1e6:7.2f}M steps {sps:8,.0f}/s | score/min agent {m['game/score_per_min.agent']:6.0f} "
-                      f"bot {m['game/score_per_min.scripted bot']:6.0f} | lvl {m['game/level_at_death.agent']:4.1f} | "
-                      f"life {m['game/life_seconds.agent']:5.1f}s | kl {m['ppo/approx_kl']:.4f} | "
-                      f"ent {m['entropy/total']:.2f}", flush=True)
+                print(f"{steps / 1e6:7.2f}M steps {sps:8,.0f}/s | {phase} | score/min agent "
+                      f"{m['game/score_per_min.agent']:6.0f} bot {m['game/score_per_min.scripted bot']:6.0f} | "
+                      f"lvl {m['game/level_at_death.agent']:4.1f} | life {m['game/life_seconds.agent']:5.1f}s | "
+                      f"kl {m['ppo/approx_kl']:.4f} | ent {m['entropy/total']:.2f}", flush=True)
+
             if steps >= next_ckpt:
                 run.checkpoint(steps, policy.state_dict())
+                pool.add(steps, policy.state_dict())
                 next_ckpt += args.ckpt_every
+            if steps >= next_resample:
+                pool.resample()
+                next_resample += args.pool_resample
+
+            # phase changes: asked for through control.json, or the gate has held long enough
+            want, why = None, None
+            ctl = read_control(args.out)
+            if ctl.get("t") != control_seen:
+                control_seen = ctl.get("t")
+                if ctl.get("phase") in cur.PHASES and ctl["phase"] != phase:
+                    want, why = ctl["phase"], "set by hand"
+            idx = cur.PHASE_ORDER.index(phase)
+            if (want is None and gate_ok and not args.no_auto_advance and idx + 1 < len(cur.PHASE_ORDER)
+                    and steps - phase_start >= args.min_phase_steps):
+                want, why = cur.PHASE_ORDER[idx + 1], f"gate met: {cur.PHASES[phase]['gate']}"
+            if want is not None:
+                run.checkpoint(steps, policy.state_dict())      # the policy as it left the phase
+                pool.add(steps, policy.state_dict())
+                env.close()
+                env, N, buf = open_phase(want, why)
+                ret_acc = np.zeros(N)
+                actions = cur.new_actions(env.n_rows)
+                phase_start = steps
+                agg = {"agents": [], "bots": []}
     except KeyboardInterrupt:
         print("stopping: saving a final checkpoint")
         run.checkpoint(steps, policy.state_dict())

@@ -98,7 +98,7 @@ def test_match_and_ratings():
     s = evaluate.summarise([dict(step=200, minutes=0.5, arenas=res)])
     assert s["checkpoints"][0]["step"] == 200 and "bot:hunter" in s["bots"]
     b = ds.VecEnv(n_envs=1, seed=1, n_agents=2, n_bots=2).behaviour()
-    assert set(b) == {"agents", "bots"} and len(b["agents"]["stats"]) == 8
+    assert set(b) == {"agents", "bots", "opponents"} and len(b["agents"]["stats"]) == 8
     print("ok matches between policies and bots produce results and ratings")
 
 
@@ -126,6 +126,76 @@ def test_replay_roundtrip_and_seek():
     print("ok recordings round-trip and rewinding reproduces the same state")
 
 
+def test_training_options():
+    """Scripted builds, random start levels, the log reward and separate logging of past-self slots."""
+    P = {c: i for i, c in enumerate(ds.PL_COLS)}
+    env = ds.VecEnv(n_envs=8, seed=5, n_agents=4, n_bots=2, arena_size=4000.0, n_shapes=70, max_ticks=25 * 60,
+                    log_reward=1, w_score=1.0, w_kill=0.25, scripted_builds=1, rand_level_frac=0.5)
+    env.set_groups([0, 0, 1, 1])
+    obs = env.reset()
+    rng = np.random.default_rng(0)
+    assert np.all(obs[:, ds.OBS_BUILD] == 1) and np.allclose(obs[:, ds.OBS_BUILD + 1:ds.OBS_BUILD + 9].sum(1), 3.3, atol=1e-4)
+    levels, rewards = [], []
+    for t in range(600):
+        _, r, _, _, m = env.step(ds.random_actions(env.masks, rng))
+        rewards.append(r.copy())
+        assert m[:, 1:9].sum() == 0 and m[:, 10:].sum() == 0, "stat and upgrade actions must be masked off"
+        if t % 100 == 0:
+            for i in range(8):
+                for p in env.export_state(i)[1]:
+                    if p[P["ent"]] >= 0:
+                        levels.append(p[P["level"]])
+                        if p[P["level"]] >= 45:
+                            assert int(p[P["tank"]]) == int(p[P["build_tank"]]), "a level-45 tank must have reached its target class"
+                            assert p[P["stats_avail"]] == 0
+    assert max(levels) > 30 and min(levels) < 10, "start levels should be spread out"
+    assert np.abs(np.array(rewards)).max() < 12, "log rewards stay small"
+    lg = env.log()
+    assert lg["agents"]["lives"] > 0 and lg["opponents"]["lives"] > 0
+    # raw-state observations still match with a build in the observation
+    ents, players = env.export_state(0)
+    info = env.info(0)
+    for pi in range(4):
+        o = rawobs.build_obs(ents, players, pi, info["tick"], info["half"], info["max_ticks"])
+        assert np.abs(o[:ds.OBS_SELF] - env.observations[pi][:ds.OBS_SELF]).max() < 1e-5
+        assert np.array_equal(rawobs.build_mask(players, pi), env.masks[pi])
+    # duels: both tanks start within the spread of one base level
+    duel = ds.VecEnv(n_envs=32, seed=1, n_agents=2, n_bots=0, arena_size=2500.0, n_shapes=20, scripted_builds=1,
+                     rand_level_frac=1.0, rand_level_spread=6)
+    duel.reset()
+    gaps = [abs(pl[0][P["level"]] - pl[1][P["level"]]) for pl in (duel.export_state(i)[1] for i in range(32))]
+    assert max(gaps) <= 12
+    print("ok scripted builds, random start levels, log reward and past-self logging")
+
+
+def test_curriculum():
+    """Every phase builds, steps, and reports per arena type; the pool of past selves drives its slots."""
+    import torch
+    from diepsim import curriculum as cur
+    from diepsim.policy import Policy
+    pool = cur.OpponentPool(size=3, n_active=2, seed=0)
+    for step in (0, 10, 20, 30, 40):
+        pool.add(step, Policy().state_dict())
+    assert [s for s, _ in pool.candidates()] == [0, 20, 30, 40], "first checkpoint stays as an anchor"
+    for phase in cur.PHASES:
+        assert abs(sum(cur.PHASES[phase]["mix"].values()) - 1) < 1e-6
+        env = cur.MultiEnv(phase, agents=64, threads=2, seed=3)
+        obs, masks = env.reset()
+        assert len(set(env.learner_rows) & set(env.past_rows)) == 0
+        assert len(env.learner_rows) + len(env.past_rows) == env.n_rows
+        a = cur.new_actions(env.n_rows)
+        rng = np.random.default_rng(0)
+        for _ in range(20):
+            a[env.learner_rows] = ds.random_actions(masks[env.learner_rows], rng)
+            pool.act(obs, masks, env.past_rows, env.past_arena, a)
+            obs, r, term, trunc, masks = env.step(a)
+        assert np.isfinite(obs).all() and np.isfinite(r).all()
+        by_group, beh = env.logs()
+        assert set(by_group) == {g for g, s in cur.group_shares(phase).items() if s > 0}
+        env.close()
+    print("ok every phase builds and steps; past selves fill their slots")
+
+
 if __name__ == "__main__":
     test_match_and_ratings()
     test_replay_roundtrip_and_seek()
@@ -133,4 +203,6 @@ if __name__ == "__main__":
     test_rawobs_matches_c()
     test_manual_input()
     test_runlog_and_store()
+    test_training_options()
+    test_curriculum()
     print("all app tests passed")

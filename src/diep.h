@@ -35,6 +35,9 @@
 #define ARENA_PADDING 200.0f
 #define SPAWN_PROTECT_TICKS 374
 #define REGEN_BOOST_TICKS 750
+/* truce watch: a tank within PEACE_DIST of another, PEACE_TICKS after it last traded damage with a tank */
+#define PEACE_DIST 600.0f
+#define PEACE_TICKS 750
 /* What a player can see: the game client shows 1920/fov by 1080/fov units on a
  * 16:9 window (scale = fov * max(w/1920, h/1080)). The server sends a larger box
  * (2560/fov by 1440/fov); agents and scripted bots are limited to the screen. */
@@ -87,6 +90,22 @@ typedef struct {
     int allow_unsupported_upgrades; /* reserved, keep 0 */
     float w_score, w_kill, w_death, w_health, w_damage;
     int parity_mode;    /* rng always returns 0.5 (matches the parity harness) */
+    /* Reward. log_reward 0: w_score per point, w_kill per kill, w_death per death.
+     * log_reward 1: w_score per unit of log(1 + score / score_scale) gained; dying costs
+     * w_death times the log score the game's respawn rule takes away, plus w_death_base;
+     * a kill adds w_kill, capped at what dying would cost the killer at that moment. */
+    int log_reward;
+    float score_scale, w_death_base;
+    /* Scripted builds: each life is given a target tank and stat allocation, shown in the
+     * observation and applied automatically as levels allow; the stat and upgrade actions
+     * are ignored. build_target: tank id every life aims for, -1 to sample one per life. */
+    int scripted_builds, build_target;
+    /* Random start levels: with probability rand_level_frac a life starts at a level in
+     * [rand_level_min, rand_level_max] instead of the game's respawn level. With
+     * rand_level_spread > 0 the arena draws one base level per reset and each such life
+     * starts within +-spread of it (for fights between tanks of similar level). */
+    float rand_level_frac;
+    int rand_level_min, rand_level_max, rand_level_spread;
 } DiepConfig;
 
 static inline DiepConfig diep_default_config(void) {
@@ -106,6 +125,11 @@ static inline DiepConfig diep_default_config(void) {
     c.w_death = 1.0f;
     c.w_health = 0.0f;
     c.w_damage = 0.0f;
+    c.score_scale = 100.0f;
+    c.w_death_base = 0.5f;
+    c.build_target = -1;
+    c.rand_level_min = 1;
+    c.rand_level_max = MAX_LEVEL;
     return c;
 }
 
@@ -227,6 +251,11 @@ typedef struct {
     /* totals since the arena was reset (for evaluation matches) */
     float total_gain;
     int kills_total, deaths_total;
+    /* scripted build of this life (cfg.scripted_builds) */
+    int build_tank, build_stats[N_STATS];
+    /* truce watch: last tick this player and another tank hurt each other, and ticks spent
+     * near another tank long after that */
+    int last_pvp_tick, peace_ticks;
 } Player;
 
 /* An auto turret mounted on a player's tank (Auto 3/5, Auto Gunner, Auto
@@ -272,7 +301,7 @@ typedef struct {
  * 1 rammed by a tank, 2 killed by a tank's projectile, 3 killed by a shape. */
 enum { CAUSE_NONE, CAUSE_TANK, CAUSE_PROJECTILE, CAUSE_SHAPE, N_CAUSES };
 typedef struct {
-    float n, dmg_dealt, dmg_taken, near_ticks, fire_ticks, move_ticks, life_ticks, gain_shapes, gain_kills;
+    float n, dmg_dealt, dmg_taken, near_ticks, fire_ticks, move_ticks, life_ticks, gain_shapes, gain_kills, peace_ticks;
     float cause[N_CAUSES], stats[N_STATS], unspent, tank_hist[N_TANK_IDS];
 } DiepBeh;
 
@@ -290,8 +319,12 @@ typedef struct {
     int ai_hash_counter;
     AutoTurret turrets[MAX_PLAYERS][MAX_TURRETS];
     float turret_rot[MAX_PLAYERS]; /* angle of the ring Auto 3/5 turrets are mounted on */
-    DiepLog log, bot_log;
-    DiepBeh beh, bot_beh;
+    int base_level;  /* cfg.rand_level_spread: this arena's base start level */
+    /* finished lives are logged per group: agents the caller marked as group 0 (default),
+     * agents marked as group 1 (e.g. frozen opponents), and scripted bots */
+    DiepLog log, opp_log, bot_log;
+    DiepBeh beh, opp_beh, bot_beh;
+    uint8_t group[MAX_PLAYERS];
     /* agent buffers (owned by caller) */
     float *obs;
     int32_t *actions;
@@ -622,6 +655,25 @@ static void player_set_level(Env *e, Player *p, int level) {
     player_set_fov(p);
 }
 
+static inline float log_score(const Env *e, float score) {
+    return log1pf((score > 0 ? score : 0) / e->cfg.score_scale);
+}
+
+/* level a player comes back at after dying at `level` (the game's rule) */
+static inline int respawn_level_for(int level) {
+    int l = level - 1;
+    if (l < 1) l = 1;
+    int cap = (int)floorf(sqrtf((float)level) * 3.2796f);
+    return l < cap ? l : cap;
+}
+
+/* what dying right now would cost this player under the log reward */
+static inline float death_cost(const Env *e, const Player *p) {
+    float lost = log_score(e, p->score) - log_score(e, level_to_score(respawn_level_for(p->level)));
+    if (lost < 0) lost = 0;
+    return e->cfg.w_death * lost + e->cfg.w_death_base;
+}
+
 static void player_calc_level(Env *e, Player *p) {
     if (p->ent < 0) return;
     float score = p->score;
@@ -634,9 +686,10 @@ static void player_calc_level(Env *e, Player *p) {
 }
 
 static void player_add_score(Env *e, Player *p, float s) {
+    if (e->cfg.log_reward) p->r_acc += e->cfg.w_score * (log_score(e, p->score + s) - log_score(e, p->score));
+    else p->r_acc += e->cfg.w_score * s;
     p->score += s;
     p->total_gain += s;
-    p->r_acc += e->cfg.w_score * s;
     if (p->score > p->peak_score) p->peak_score = p->score;
     player_calc_level(e, p);
 }
@@ -659,6 +712,100 @@ static int player_upgrade_tank(Env *e, Player *p, int idx) {
     if (!tdef(to)->supported || tdef(to)->level_req > p->level) return 0;
     player_set_tank(e, p, to);
     return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Scripted builds                                                     */
+/* ------------------------------------------------------------------ */
+
+/* BUILD_PARENT[t]: the tank t is upgraded from (-1: Basic or not reachable) */
+static int BUILD_PARENT[N_TANK_IDS], BUILD_LEAVES[N_TANK_IDS], BUILD_ALL[N_TANK_IDS], N_BUILD_LEAVES, N_BUILD_ALL;
+
+static void build_init(void) {
+    static int done = 0;
+    if (done) return;
+    for (int i = 0; i < N_TANK_IDS; i++) BUILD_PARENT[i] = -1;
+    int queue[N_TANK_IDS], qh = 0, qt = 0;
+    queue[qt++] = 0;
+    while (qh < qt) {
+        int t = queue[qh++];
+        const TankDef *d = tdef(t);
+        int kids = 0;
+        for (int u = 0; u < d->n_upgrades; u++) {
+            int to = d->upgrades[u];
+            if (to <= 0 || to >= N_TANK_IDS || !tdef(to)->supported || BUILD_PARENT[to] >= 0) continue;
+            BUILD_PARENT[to] = t;
+            queue[qt++] = to;
+            kids++;
+        }
+        BUILD_ALL[N_BUILD_ALL++] = t;
+        if (!kids && t != 0) BUILD_LEAVES[N_BUILD_LEAVES++] = t;
+    }
+    done = 1;
+}
+
+/* stat order: move, reload, bullet damage, penetration, bullet speed, body damage, max health, regen */
+static const float BUILD_TEMPLATES[4][N_STATS] = {
+    {2, 7, 7, 7, 7, 0, 3, 0}, /* glass cannon */
+    {3, 6, 7, 7, 5, 0, 5, 0}, /* balanced shooter */
+    {2, 5, 6, 6, 3, 2, 6, 3}, /* sturdy shooter */
+    {7, 5, 0, 0, 0, 7, 7, 7}, /* rammer */
+};
+
+/* Pick this life's target tank and stat allocation. */
+static void build_sample(Env *e, Player *p) {
+    build_init();
+    int target = e->cfg.build_target;
+    if (target < 0 || target >= N_TANK_IDS || (target != 0 && BUILD_PARENT[target] < 0)) {
+        if (N_BUILD_LEAVES > 0 && rng_f(&e->rng) < 0.85f) target = BUILD_LEAVES[(int)(rng_f(&e->rng) * N_BUILD_LEAVES)];
+        else target = BUILD_ALL[(int)(rng_f(&e->rng) * N_BUILD_ALL)];
+    }
+    p->build_tank = target;
+    const TankDef *d = tdef(target);
+    float r = rng_f(&e->rng);
+    int tpl = r < 0.45f ? 0 : r < 0.75f ? 1 : r < 0.90f ? 2 : 3;
+    float w[N_STATS];
+    int total = 0;
+    for (int s = 0; s < N_STATS; s++) {
+        w[s] = BUILD_TEMPLATES[tpl][s] + (rng_f(&e->rng) - 0.5f) * 3.0f;
+        if (w[s] < 0 || d->stat_max[s] == 0) w[s] = 0;
+        p->build_stats[s] = 0;
+    }
+    /* hand out the 33 points in proportion to the weights, within the target tank's limits */
+    while (total < 33) {
+        int best = -1;
+        float bv = -1;
+        for (int s = 0; s < N_STATS; s++) {
+            if (p->build_stats[s] >= d->stat_max[s]) continue;
+            float v = (w[s] + 1e-3f) / (p->build_stats[s] + 1);
+            if (v > bv) { bv = v; best = s; }
+        }
+        if (best < 0) break;
+        p->build_stats[best]++;
+        total++;
+    }
+}
+
+/* Take every upgrade and spend every stat point the build allows right now. */
+static void build_apply(Env *e, Player *p) {
+    if (p->ent < 0 || p->build_tank < 0) return;
+    for (int guard = 0; guard < 8 && p->tank != p->build_tank; guard++) {
+        int step = p->build_tank;
+        while (step > 0 && BUILD_PARENT[step] != p->tank) step = BUILD_PARENT[step];
+        if (step <= 0 || tdef(step)->level_req > p->level) break;
+        player_set_tank(e, p, step);
+    }
+    while (p->stats_avail > 0) {
+        int best = -1;
+        float bv = 0;
+        for (int s = 0; s < N_STATS; s++) {
+            int want = p->build_stats[s] - p->stats[s];
+            if (want <= 0 || p->stats[s] >= p->stat_lim[s]) continue;
+            float v = (float)want / p->build_stats[s];
+            if (v > bv) { bv = v; best = s; }
+        }
+        if (best < 0 || !player_upgrade_stat(e, p, best)) break;
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -820,8 +967,25 @@ static void spawn_player(Env *e, int pi, float x, float y) {
     p->reload_time = 15.0f;
     player_set_tank(e, p, 0);
     int lvl = p->respawn_level > 0 ? p->respawn_level : 1;
+    if (e->cfg.rand_level_frac > 0 && rng_f(&e->rng) < e->cfg.rand_level_frac) {
+        int lo = e->cfg.rand_level_min, hi = e->cfg.rand_level_max, sp = e->cfg.rand_level_spread;
+        if (lo < 1) lo = 1;
+        if (hi > MAX_LEVEL) hi = MAX_LEVEL;
+        if (hi < lo) hi = lo;
+        if (sp > 0) lvl = e->base_level - sp + (int)(rng_f(&e->rng) * (2 * sp + 1));
+        else lvl = lo + (int)(rng_f(&e->rng) * (hi - lo + 1));
+        if (lvl < lo) lvl = lo;
+        if (lvl > hi) lvl = hi;
+    }
     if (p->is_agent && e->cfg.spawn_level > 0) lvl = e->cfg.spawn_level;
     player_set_level(e, p, lvl);
+    p->build_tank = -1;
+    if (e->cfg.scripted_builds) {
+        build_sample(e, p);
+        if (!p->manual) build_apply(e, p);
+    }
+    p->last_pvp_tick = e->tick;
+    p->peace_ticks = 0;
     p->peak_score = p->score;
     p->spawn_score = p->score;
     p->life_ticks = 0;
@@ -1204,8 +1368,14 @@ static void damage_pair(Env *e, Ent *a, Ent *b) {
     float a2b = d1 * fminf(1.0f, 1.0f - ratio);
     float b2a = d2 * fminf(1.0f, 1.0f - ratio);
     /* damage dealt to tanks, credited to the owning player (for shaping/logs) */
-    if (b->kind == K_TANK && a->player >= 0 && a->team != b->team) e->players[a->player].dmg_dealt += a2b;
-    if (a->kind == K_TANK && b->player >= 0 && a->team != b->team) e->players[b->player].dmg_dealt += b2a;
+    if (b->kind == K_TANK && a->player >= 0 && a->team != b->team) {
+        e->players[a->player].dmg_dealt += a2b;
+        e->players[a->player].last_pvp_tick = e->players[b->player].last_pvp_tick = e->tick;
+    }
+    if (a->kind == K_TANK && b->player >= 0 && a->team != b->team) {
+        e->players[b->player].dmg_dealt += b2a;
+        e->players[b->player].last_pvp_tick = e->players[a->player].last_pvp_tick = e->tick;
+    }
     receive_damage(e, a, b, b2a);
     receive_damage(e, b, a, a2b);
 }
@@ -1263,7 +1433,8 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
                 kp->kills++;
                 kp->kills_total++;
                 kp->gain_kills += victim->score_reward;
-                kp->r_acc += e->cfg.w_kill;
+                if (e->cfg.log_reward) kp->r_acc += fminf(e->cfg.w_kill, death_cost(e, kp));
+                else kp->r_acc += e->cfg.w_kill;
             }
             if (victim->kind == K_SHAPE && victim->shape == SH_SQUARE && tdef(kp->tank)->claim_squares)
                 necro_claim(e, kp, killer, victim);
@@ -1274,7 +1445,7 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
         vp->died = 1;
         vp->deaths_total++;
         vp->death_cause = source->kind == K_TANK ? CAUSE_TANK : (source->kind == K_SHAPE ? CAUSE_SHAPE : CAUSE_PROJECTILE);
-        vp->r_acc -= e->cfg.w_death;
+        vp->r_acc -= e->cfg.log_reward ? death_cost(e, vp) : e->cfg.w_death;
     }
 }
 
@@ -1287,10 +1458,7 @@ static void ent_delete(Env *e, int id) {
         Player *p = &e->players[t->player];
         if (p->ent == id) {
             if (!p->is_agent) log_life_end(e, p);
-            int l = p->level - 1;
-            if (l < 1) l = 1;
-            int cap = (int)floorf(sqrtf((float)p->level) * 3.2796f);
-            p->respawn_level = l < cap ? l : cap;
+            p->respawn_level = respawn_level_for(p->level);
             p->ent = -1;
             /* agents are respawned by diep_step at the decision boundary */
             p->respawn_at = p->is_agent ? INT32_MAX : e->tick + 1;
@@ -1704,14 +1872,19 @@ static void diep_tick(Env *e) {
         Ent *t = &e->ents[p->ent];
         p->fire_ticks += p->fire != 0;
         p->move_ticks += p->mvx != 0 || p->mvy != 0;
-        {   /* is another tank on this player's screen? */
+        {   /* is another tank on this player's screen? is one close while neither has hurt the other for a long time? */
             float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
+            int near = 0, close = 0;
             for (int qi = 0; qi < e->n_players; qi++) {
                 const Player *q = &e->players[qi];
                 if (qi == pi || q->ent < 0) continue;
                 const Ent *u = &e->ents[q->ent];
-                if (fabsf(u->x - t->x) - u->size <= hw && fabsf(u->y - t->y) - u->size <= hh) { p->near_ticks++; break; }
+                float dx = u->x - t->x, dy = u->y - t->y;
+                if (fabsf(dx) - u->size <= hw && fabsf(dy) - u->size <= hh) near = 1;
+                if (dx * dx + dy * dy <= PEACE_DIST * PEACE_DIST && !u->flashing) close = 1;
             }
+            p->near_ticks += near;
+            p->peace_ticks += close && !t->flashing && e->tick - p->last_pvp_tick > PEACE_TICKS;
         }
         p->cam_x = t->x;
         p->cam_y = t->y;
@@ -1765,6 +1938,12 @@ static void diep_reset(Env *e, uint64_t seed) {
     memset(e->turrets, 0, sizeof e->turrets);
     memset(e->turret_rot, 0, sizeof e->turret_rot);
     for (int i = 0; i < e->cfg.n_shapes; i++) e->shape_refs[i] = -1;
+    e->base_level = 1;
+    if (e->cfg.rand_level_frac > 0 && e->cfg.rand_level_spread > 0) {
+        int lo = e->cfg.rand_level_min, hi = e->cfg.rand_level_max;
+        if (hi < lo) hi = lo;
+        e->base_level = lo + (int)(rng_f(&e->rng) * (hi - lo + 1));
+    }
     memset(e->players, 0, sizeof e->players);
     e->n_players = e->cfg.n_agents + e->cfg.n_bots;
     for (int pi = 0; pi < e->n_players; pi++) {
@@ -1800,14 +1979,19 @@ static void bot_act(Env *e, int pi) {
     if (p->ent < 0) return;
     Ent *t = &e->ents[p->ent];
     /* stats and upgrades */
+    const TankDef *d = tdef(p->tank);
+    if (e->cfg.scripted_builds) {
+        build_apply(e, p);
+        d = tdef(p->tank);
+    } else {
     for (int k = 0; k < 12 && p->stats_avail > 0; k++) {
         int s = BOT_STAT_ORDER[(p->level + k) % 12];
         if (player_upgrade_stat(e, p, s)) break;
     }
-    const TankDef *d = tdef(p->tank);
     if (d->n_upgrades > 0) {
         int idx = (int)(rng_u32(&e->rng) % (uint32_t)d->n_upgrades);
         if (tdef(d->upgrades[idx])->level_req <= p->level) player_upgrade_tank(e, p, idx);
+    }
     }
     if (p->bot_kind == BOT_IDLE) { p->mvx = p->mvy = 0; p->fire = 0; return; }
     if (p->bot_kind == BOT_RANDOM) {
@@ -1893,7 +2077,9 @@ static void bot_act(Env *e, int pi) {
 /* Agent interface: observations, actions, rewards                     */
 /* ------------------------------------------------------------------ */
 
-#define OBS_SELF (40 + N_TANK_IDS)
+/* self block: 40 scalars, tank one-hot, then the scripted build: on flag, target stats, target tank one-hot */
+#define OBS_BUILD (40 + N_TANK_IDS)
+#define OBS_SELF (OBS_BUILD + 1 + N_STATS + N_TANK_IDS)
 #define K_TANKS 8
 #define TANK_F 16
 #define K_PROJ 24
@@ -1958,7 +2144,7 @@ static void write_masks(Env *e, int pi, uint8_t *m) {
     memset(m, 0, MASK_SIZE);
     m[0] = 1;
     m[N_STAT_ACT] = 1;
-    if (p->ent < 0) return;
+    if (p->ent < 0 || e->cfg.scripted_builds) return;
     for (int s = 0; s < N_STATS; s++) m[1 + s] = p->stats_avail > 0 && p->stats[s] < p->stat_lim[s];
     const TankDef *d = tdef(p->tank);
     for (int u = 0; u < d->n_upgrades && u < N_UPG_ACT - 1; u++)
@@ -2007,6 +2193,11 @@ static void write_obs(Env *e, int pi, float *o) {
     s[38] = p->kills / 10.0f;
     s[39] = e->cfg.max_ticks ? (float)e->tick / e->cfg.max_ticks : 0;
     s[40 + p->tank] = 1.0f;
+    if (e->cfg.scripted_builds && p->build_tank >= 0) {
+        s[OBS_BUILD] = 1.0f;
+        for (int k = 0; k < N_STATS; k++) s[OBS_BUILD + 1 + k] = p->build_stats[k] / 10.0f;
+        s[OBS_BUILD + 1 + N_STATS + p->build_tank] = 1.0f;
+    }
 
     float cx = p->cam_x, cy = p->cam_y;
     float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
@@ -2078,6 +2269,7 @@ static void apply_action(Env *e, int pi, const int32_t *a) {
     p->my = t->y + sinf(ang) * dist;
     p->fire = a[A_FIRE] != 0;
     p->repel = a[A_REPEL] != 0;
+    if (e->cfg.scripted_builds) { build_apply(e, p); return; }
     if (a[A_STAT] > 0) player_upgrade_stat(e, p, a[A_STAT] - 1);
     if (a[A_UPG] > 0) player_upgrade_tank(e, p, a[A_UPG] - 1);
 }
@@ -2094,7 +2286,8 @@ static void refresh_aim(Env *e, int pi, const int32_t *a) {
 }
 
 static void log_life_end(Env *e, Player *p) {
-    DiepLog *l = p->is_agent ? &e->log : &e->bot_log;
+    int opp = p->is_agent && e->group[p - e->players];
+    DiepLog *l = !p->is_agent ? &e->bot_log : opp ? &e->opp_log : &e->log;
     l->sum_return += p->ep_return;
     l->sum_len += p->life_ticks;
     l->sum_score += p->peak_score;
@@ -2102,12 +2295,13 @@ static void log_life_end(Env *e, Player *p) {
     l->sum_level += p->level;
     l->sum_gain += p->peak_score - p->spawn_score;
     l->n += 1;
-    DiepBeh *b = p->is_agent ? &e->beh : &e->bot_beh;
+    DiepBeh *b = !p->is_agent ? &e->bot_beh : opp ? &e->opp_beh : &e->beh;
     b->n += 1;
     b->dmg_dealt += p->dmg_dealt; b->dmg_taken += p->dmg_taken;
     b->near_ticks += p->near_ticks; b->fire_ticks += p->fire_ticks; b->move_ticks += p->move_ticks;
     b->life_ticks += p->life_ticks;
     b->gain_kills += p->gain_kills;
+    b->peace_ticks += p->peace_ticks;
     b->gain_shapes += (p->peak_score - p->spawn_score) - p->gain_kills;
     b->cause[p->death_cause < N_CAUSES ? p->death_cause : 0] += 1;
     for (int k = 0; k < N_STATS; k++) b->stats[k] += p->stats[k];
@@ -2166,10 +2360,7 @@ static void diep_step_end(Env *e) {
         if (p->died || trunc) log_life_end(e, p);
         if (p->died && p->ent >= 0) {
             /* body is in its death animation: detach it and respawn at once */
-            int l = p->level - 1;
-            if (l < 1) l = 1;
-            int cap = (int)floorf(sqrtf((float)p->level) * 3.2796f);
-            p->respawn_level = l < cap ? l : cap;
+            p->respawn_level = respawn_level_for(p->level);
             p->ent = -1;
             float x, y;
             find_player_spawn(e, &x, &y);
@@ -2184,8 +2375,8 @@ static void diep_step_end(Env *e) {
         for (int pi = na; pi < e->n_players; pi++)
             if (e->players[pi].ent >= 0) log_life_end(e, &e->players[pi]);
         uint64_t seed = ((uint64_t)rng_u32(&e->rng) << 32) | rng_u32(&e->rng);
-        DiepLog lg = e->log, blg = e->bot_log;
-        DiepBeh bh = e->beh, bbh = e->bot_beh;
+        DiepLog lg = e->log, blg = e->bot_log, olg = e->opp_log;
+        DiepBeh bh = e->beh, bbh = e->bot_beh, obh = e->opp_beh;
         float *o = e->obs; int32_t *a = e->actions; float *r = e->rewards;
         uint8_t *te = e->terminals, *tr = e->truncations, *m = e->masks;
         diep_reset(e, seed);
@@ -2193,6 +2384,8 @@ static void diep_step_end(Env *e) {
         e->bot_log = blg;
         e->beh = bh;
         e->bot_beh = bbh;
+        e->opp_log = olg;
+        e->opp_beh = obh;
         e->obs = o; e->actions = a; e->rewards = r; e->terminals = te; e->truncations = tr; e->masks = m;
         diep_tick(e); /* spawn everyone */
     }

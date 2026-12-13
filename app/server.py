@@ -91,7 +91,7 @@ class Launch(BaseModel):
     preset: str
     total_steps: int
     name: str | None = None
-    n_envs: int | None = None
+    agents: int | None = None
     threads: int | None = None
     device: str | None = None
 
@@ -100,7 +100,16 @@ class Launch(BaseModel):
 def launch(req: Launch):
     if req.preset not in _presets():
         raise HTTPException(400, "unknown preset")
-    return dict(id=store.launch(req.preset, req.total_steps, req.name, req.n_envs, req.threads, req.device))
+    return dict(id=store.launch(req.preset, req.total_steps, req.name, req.agents, req.threads, req.device))
+
+
+class Phase(BaseModel):
+    phase: str
+
+
+@app.post("/api/runs/{run_id}/phase")
+def set_phase(run_id: str, body: Phase):
+    return dict(ok=_run(store.set_phase, run_id, body.phase))
 
 
 @app.post("/api/runs/{run_id}/stop")

@@ -129,7 +129,12 @@ def evaluate_checkpoint(run_dir, step, path, older, arenas, minutes, seed, threa
     eval_dir = os.path.join(run_dir, "eval")
     os.makedirs(os.path.join(eval_dir, "replays"), exist_ok=True)
     replay = os.path.join(eval_dir, "replays", f"step_{step:012d}.rpl")
-    results = run_match(policies, assignment, ARENA, seed, minutes, threads=threads, record=replay)
+    arena = dict(ARENA)
+    try:  # settings the run's policy expects, e.g. scripted builds
+        arena.update(json.load(open(os.path.join(run_dir, "status.json"))).get("env_flags") or {})
+    except (OSError, ValueError):
+        pass
+    results = run_match(policies, assignment, arena, seed, minutes, threads=threads, record=replay)
     labels = [f"ckpt:{s}" for s, _ in entries]
     for arena in results:
         for r in arena:

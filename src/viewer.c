@@ -152,7 +152,7 @@ int main(int argc, char **argv) {
         if (argc < 3) { fprintf(stderr, "usage: viewer replay <file>\n"); return 1; }
         rp = fopen(argv[2], "rb");
         char magic[8];
-        if (!rp || fread(magic, 1, 8, rp) != 8 || memcmp(magic, "DIEPRPL1", 8) ||
+        if (!rp || fread(magic, 1, 8, rp) != 8 || memcmp(magic, "DIEPRPL2", 8) ||
             fread(&seed, sizeof seed, 1, rp) != 1 || fread(&cfg, sizeof cfg, 1, rp) != 1) {
             fprintf(stderr, "bad replay file\n");
             return 1;

@@ -32,7 +32,20 @@ const HINTS = {
   "build/unspent_stat_points": "Stat points left unspent at the end of a life. Should fall toward zero.",
   "build/tank_class_at_end_of_life": "Share of lives that ended as each tank class (classes above 2%).",
 };
-const GROUPS = { game: "Game results", behaviour: "What the agents do", build: "Builds they choose", ppo: "Learning health", entropy: "Exploration", perf: "Performance" };
+const GROUPS = { curriculum: "Curriculum", game: "Game results (all arenas)", arena_farm: "Farming arenas", arena_duel: "Duels", arena_small_ffa: "Small free-for-all arenas", arena_full_ffa: "Full free-for-all arenas",
+  behaviour: "What the agents do", build: "Builds", ppo: "Learning health", entropy: "Exploration", perf: "Performance" };
+for (const g of ["arena_farm", "arena_duel", "arena_small_ffa", "arena_full_ffa"]) {
+  HINTS[g + "/score_per_min"] = "Score gained per minute alive in this kind of arena: the learner, frozen past versions of it, and scripted bots.";
+  HINTS[g + "/life_seconds"] = "Average time alive in this kind of arena. Duels reset every 90 seconds, so lives there are short.";
+  HINTS[g + "/kills_per_life"] = "Tanks destroyed per life in this kind of arena.";
+}
+Object.assign(HINTS, {
+  "curriculum/phase_number": "Which phase training is in: 1 control, 2 combat, 3 free-for-all, 4 learned builds.",
+  "curriculum/share_of_learning_tanks": "How the learning tanks are split between kinds of arena. Every phase keeps some of each earlier kind.",
+  "curriculum/gate_progress": "Progress toward this phase's exit condition. Each line must reach 1.0 and stay there before the phase advances.",
+  "curriculum/past_selves_in_pool": "Frozen earlier checkpoints available as opponents.",
+  "behaviour/truce_time": "Share of time alive spent close to another tank long after either last hurt the other. Should stay near zero; a rise means copies have stopped fighting each other.",
+});
 const title = k => { const s = k.split("/").pop().replace(/_/g, " "); return s[0].toUpperCase() + s.slice(1); };
 
 // rows -> { "group/chart": { series: [points] } }
@@ -71,7 +84,7 @@ export async function runsPage(main) {
       h("table", {}, h("thead", {}, h("tr", {}, ...["", "Run", "Status", "Progress", "Speed", "Score/min: agent vs bot", "Time left", "Last update", ""].map(t => h("th", {}, t)))), body)));
   async function refresh() {
     const runs = await api("/api/runs");
-    if (!runs.length) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, h("div", { class: "empty" }, "No runs yet. Start one with ", h("b", {}, "New run"), " or from a terminal: ", h("code", {}, "python python/train_ppo.py --preset farm"))))); return; }
+    if (!runs.length) { body.replaceChildren(h("tr", {}, h("td", { colspan: 9 }, h("div", { class: "empty" }, "No runs yet. Start one with ", h("b", {}, "New run"), " or from a terminal: ", h("code", {}, "python python/train_ppo.py --preset A-control"))))); return; }
     body.replaceChildren(...runs.map(r => {
       const st = r.status, last = st.last || {};
       const a = last["game/score_per_min.agent"], b = last["game/score_per_min.scripted bot"];
@@ -79,7 +92,7 @@ export async function runsPage(main) {
       cb.checked = selected.has(r.id);
       return h("tr", { class: "click", onclick: () => location.hash = "#/run/" + encodeURIComponent(r.id) },
         h("td", {}, cb),
-        h("td", {}, h("b", {}, r.name), h("div", { class: "small muted" }, [r.preset, r.device, r.n_params ? fmtSteps(r.n_params) + " params" : null].filter(Boolean).join(" · "))),
+        h("td", {}, h("b", {}, r.name), h("div", { class: "small muted" }, [r.status.phase || r.preset, r.device, r.n_params ? fmtSteps(r.n_params) + " params" : null].filter(Boolean).join(" · "))),
         h("td", {}, badge(st.state)), h("td", {}, progress(st)),
         h("td", {}, st.sps ? fmtSteps(st.sps) + "/s" : "–"),
         h("td", {}, a != null ? `${fmtNum(a)} vs ${fmtNum(b)}` : "–"),
@@ -93,21 +106,25 @@ export async function runsPage(main) {
 }
 
 function newRunDialog(meta, done) {
-  const presets = Object.keys(meta.train_presets);
-  const f = { preset: h("select", {}, ...presets.map(p => h("option", {}, p))), name: h("input", { placeholder: "optional" }),
-    steps: h("input", { type: "number", value: 20000000, step: 1000000, min: 100000 }), envs: h("input", { type: "number", value: 96, min: 1 }),
+  const phases = meta.train_presets, names = Object.keys(phases);
+  const about = h("div", { class: "small muted", style: { gridColumn: "1 / -1" } });
+  const f = { preset: h("select", { onchange: () => show() }, ...names.map(p => h("option", {}, p))), name: h("input", { placeholder: "optional" }),
+    steps: h("input", { type: "number", value: 50000000, step: 1000000, min: 100000 }), agents: h("input", { type: "number", value: 768, min: 32, step: 32 }),
     device: h("select", {}, ...["cpu", "cuda", "mps"].map(p => h("option", {}, p))) };
+  const show = () => { const p = phases[f.preset.value]; about.replaceChildren(p.about, h("br"), "Arena mix: " + mixText(p.mix), h("br"), "Moves on when it " + p.gate + "."); };
   const err = h("div", { class: "small", style: { color: "var(--bad)" } });
-  const dlg = h("dialog", {}, h("h1", {}, "New training run"), h("div", { class: "muted" }, "Starts the trainer on this machine. It keeps running if you close this page."),
-    h("div", { class: "form" }, "Preset", f.preset, "Name", f.name, "Total steps", f.steps, "Arenas", f.envs, "Device", f.device), err,
+  const dlg = h("dialog", {}, h("h1", {}, "New training run"), h("div", { class: "muted" }, "Starts the trainer on this machine. It keeps running if you close this page, and moves through the phases on its own."),
+    h("div", { class: "form" }, "Start in phase", f.preset, about, "Name", f.name, "Total steps", f.steps, "Learning tanks", f.agents, "Device", f.device), err,
     h("div", { class: "row" }, h("div", { class: "spacer" }), h("button", { onclick: () => dlg.close() }, "Cancel"),
       h("button", { class: "primary", onclick: async () => {
-        try { const r = await post("/api/runs", { preset: f.preset.value, total_steps: +f.steps.value, name: f.name.value || null, n_envs: +f.envs.value, device: f.device.value }); dlg.close(); done(); location.hash = "#/run/" + encodeURIComponent(r.id); }
+        try { const r = await post("/api/runs", { preset: f.preset.value, total_steps: +f.steps.value, name: f.name.value || null, agents: +f.agents.value, device: f.device.value }); dlg.close(); done(); location.hash = "#/run/" + encodeURIComponent(r.id); }
         catch (e) { err.textContent = e.message; }
       } }, "Start")));
   dlg.addEventListener("close", () => dlg.remove());
-  document.body.append(dlg); dlg.showModal();
+  document.body.append(dlg); show(); dlg.showModal();
 }
+const SCEN = { farm: "farming", duel_self: "duels vs itself", duel_past: "duels vs past selves", duel_bot: "duels vs a hunter bot", small_ffa: "small free-for-all", ffa_16: "16-tank free-for-all", ffa_32: "32-tank free-for-all", ffa_48: "48-tank free-for-all" };
+const mixText = mix => Object.entries(mix).map(([k, v]) => `${Math.round(v * 100)}% ${SCEN[k] || k}`).join(", ");
 
 // ---------------------------------------------------------------- one run
 export async function runPage(main, id, q) {
@@ -128,7 +145,7 @@ export async function runPage(main, id, q) {
         const r = await post(`/api/runs/${encodeURIComponent(id)}/resume`, { total_steps: +t }); if (!r.resumed) alert("Could not resume this run."); } }, "Resume") : null,
       st.state !== "running" ? h("button", { class: "danger", onclick: async () => { if (!confirm("Delete this run? It is moved to runs/.trash, so you can still restore it by hand.")) return;
         const r = await post(`/api/runs/${encodeURIComponent(id)}/delete`); if (r.deleted) location.hash = "#/runs"; } }, "Delete") : null),
-      h("div", { class: "muted small" }, [run.preset && `preset ${run.preset}`, run.host, run.device, run.git && `commit ${run.git}`, run.created && new Date(run.created * 1000).toLocaleString()].filter(Boolean).join(" · ")));
+      h("div", { class: "muted small" }, [run.preset && `started in ${run.preset}`, run.host, run.device, run.git && `commit ${run.git}`, run.created && new Date(run.created * 1000).toLocaleString()].filter(Boolean).join(" · ")), ...[phaseLine(st, run)].filter(Boolean));
     const last = st.last || {}, f = st.total_steps ? st.steps / st.total_steps : 0;
     const tile = (k, v, s) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "s" }, s || ""));
     tiles.replaceChildren(
@@ -139,6 +156,21 @@ export async function runPage(main, id, q) {
       tile("Life length", last["game/life_seconds.agent"] != null ? fmtNum(last["game/life_seconds.agent"]) + " s" : "–", "average time alive"),
       tile("Policy change (KL)", fmtNum(last["ppo/approx_kl"]), "healthy below ~0.02"),
       tile("Last update", ago(st.updated), st.state === "stalled" ? "no heartbeat" : ""));
+  }
+
+  function phaseLine(st, run) {
+    if (!st.phase) return null;
+    const phases = (run.curriculum || {}).phases || {}, order = (run.curriculum || {}).order || Object.keys(phases);
+    const sel = h("select", {}, ...order.map(p => { const o = h("option", {}, p); o.selected = p === st.phase; return o; }));
+    const arenas = (st.arenas || []).map(a => `${a.arenas} × ${SCEN[a.scenario] || a.scenario}`).join(", ");
+    return h("div", { class: "card", style: { margin: "10px 0", padding: "10px 14px" } },
+      h("div", { class: "row" }, h("b", {}, `Phase ${order.indexOf(st.phase) + 1} of ${order.length}: ${st.phase}`), h("span", { class: "muted small" }, `since ${fmtSteps(st.phase_started || 0)} steps`), h("div", { class: "spacer" }),
+        st.state === "running" ? h("span", { class: "row small", style: { gap: "6px" } }, "Change phase", sel, h("button", { onclick: async () => {
+          if (sel.value === st.phase || !confirm(`Switch this run to ${sel.value}? The arenas are rebuilt at the next update.`)) return;
+          const r = await post(`/api/runs/${encodeURIComponent(id)}/phase`, { phase: sel.value }); if (!r.ok) alert("Could not change the phase."); } }, "Apply")) : null),
+      h("div", { class: "small", style: { marginTop: "4px" } }, st.phase_about || ""),
+      h("div", { class: "small muted" }, "Arenas now: " + arenas),
+      h("div", { class: "small muted" }, "Moves on when it " + (st.phase_gate || "") + ". See the Curriculum charts for progress."));
   }
 
   function renderCharts() {

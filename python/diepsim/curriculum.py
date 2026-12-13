@@ -1,0 +1,288 @@
+"""The training curriculum: arena types, phases, and the pool of past selves.
+
+Training never switches from one kind of arena to another. Every phase is a
+*mix* of arena types, and moving to the next phase only changes the shares, so
+earlier skills keep being practised.
+
+    SCENARIOS   what one arena of each type looks like and who drives its tanks
+    PHASES      the share of learning tanks each arena type gets in each phase
+    MultiEnv    all the arenas of one phase behind a single step() call
+    OpponentPool  frozen past versions of the policy that fill the "past self" slots
+
+Tanks in an arena are driven by one of three controllers:
+    learner     the network being trained; only these rows are used for learning
+    past self   a frozen earlier checkpoint (no learning; gives the learner varied opponents)
+    scripted    the simulator's built-in bots
+"""
+import os
+
+import numpy as np
+import torch
+
+from . import MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions
+from .policy import Policy, masked_logits
+
+# Reward used everywhere, so value estimates carry over between arena types:
+# change in log(1 + score/100), a death that costs the log score lost plus 0.5,
+# and a kill bonus of 0.25 that is never worth more than dying would cost.
+REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=1.0, w_death_base=0.5, w_kill=0.25)
+
+# learners / past selves / scripted bots per arena, and the simulator settings.
+SCENARIOS = {
+    "farm": dict(group="farm", learners=4, past=0, bots=2, bot_kind="farmer",
+                 arena_size=4000.0, n_shapes=70, max_ticks=25 * 60 * 4, rand_level_frac=0.4),
+    # duels: both tanks start within a few levels of each other, with shapes around, same reward
+    "duel_self": dict(group="duel", learners=2, past=0, bots=0,
+                      arena_size=2500.0, n_shapes=20, max_ticks=25 * 90, rand_level_frac=1.0, rand_level_spread=6),
+    "duel_past": dict(group="duel", learners=1, past=1, bots=0,
+                      arena_size=2500.0, n_shapes=20, max_ticks=25 * 90, rand_level_frac=1.0, rand_level_spread=6),
+    "duel_bot": dict(group="duel", learners=1, past=0, bots=1, bot_kind="hunter",
+                     arena_size=2500.0, n_shapes=20, max_ticks=25 * 90, rand_level_frac=1.0, rand_level_spread=6),
+    "small_ffa": dict(group="small_ffa", learners=7, past=2, bots=1, bot_kind="mixed",
+                      arena_size=5000.0, n_shapes=90, max_ticks=25 * 60 * 6, rand_level_frac=0.4),
+    "ffa_16": dict(group="full_ffa", learners=11, past=3, bots=2, bot_kind="mixed",
+                   arena_size=9000.0, n_shapes=250, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=4096),
+    "ffa_32": dict(group="full_ffa", learners=22, past=6, bots=4, bot_kind="mixed",
+                   arena_size=14000.0, n_shapes=550, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=6144),
+    "ffa_48": dict(group="full_ffa", learners=34, past=9, bots=5, bot_kind="mixed",
+                   arena_size=22300.0, n_shapes=1000, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=8192),
+}
+GROUPS = ["farm", "duel", "small_ffa", "full_ffa"]
+GROUP_TITLES = {"farm": "farming", "duel": "duels", "small_ffa": "small free-for-all", "full_ffa": "full free-for-all"}
+
+# Share of learning tanks per arena type. Builds are scripted until phase D.
+PHASES = {
+    "A-control": dict(
+        about="Learn to move, aim and farm. Mostly farming arenas; a little fighting so it is not new later.",
+        mix={"farm": 0.80, "duel_bot": 0.10, "small_ffa": 0.10}, scripted_builds=1,
+        gate="beats the farmer bot on score per minute and on survival time in farming arenas"),
+    "B-combat": dict(
+        about="Learn to fight. Half duels (against itself, past selves and a hunter bot), plus small free-for-alls.",
+        mix={"duel_self": 0.25, "duel_past": 0.17, "duel_bot": 0.08, "small_ffa": 0.30, "farm": 0.20}, scripted_builds=1,
+        gate="out-scores past selves by 15% and the hunter bot in duels"),
+    "C-ffa": dict(
+        about="Free-for-all at every size, with duels and farming kept in the mix.",
+        mix={"small_ffa": 0.50, "ffa_16": 0.10, "ffa_32": 0.10, "ffa_48": 0.10,
+             "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.10}, scripted_builds=1,
+        gate="evaluation rating stops rising and the truce measure stays near zero (advance by hand)"),
+    "D-builds": dict(
+        about="Same arenas as C, but the policy now picks its own stat points and tank upgrades.",
+        mix={"small_ffa": 0.50, "ffa_16": 0.10, "ffa_32": 0.10, "ffa_48": 0.10,
+             "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.10}, scripted_builds=0,
+        gate="last phase"),
+}
+PHASE_ORDER = list(PHASES)
+
+
+def scenario_config(name, scripted_builds=1, frameskip=4):
+    """Simulator settings for one arena of this type (keyword arguments for VecEnv)."""
+    sc = SCENARIOS[name]
+    cfg = {k: v for k, v in sc.items() if k not in ("group", "learners", "past", "bots")}
+    cfg.update(REWARD)
+    cfg.update(n_agents=sc["learners"] + sc["past"], n_bots=sc["bots"], frameskip=frameskip,
+               scripted_builds=scripted_builds)
+    return cfg
+
+
+def phase_env_flags(phase):
+    """Settings a policy trained in this phase expects wherever it is run (viewer, evaluation)."""
+    return dict(scripted_builds=PHASES[phase]["scripted_builds"])
+
+
+def group_shares(phase):
+    out = {g: 0.0 for g in GROUPS}
+    for name, w in PHASES[phase]["mix"].items():
+        out[SCENARIOS[name]["group"]] += w
+    return out
+
+
+class MultiEnv:
+    """All arenas of one phase. Rows are every agent slot of every arena, in a fixed order.
+
+    learner_rows   indexes of rows driven by the learner
+    past_rows      indexes of rows driven by past selves, with past_arena giving a global
+                   arena number for each (all past-self tanks in one arena share an opponent)
+    """
+
+    def __init__(self, phase, agents=768, threads=4, seed=1, frameskip=4):
+        self.phase = phase
+        ph = PHASES[phase]
+        self.parts = []
+        learner, past, past_arena = [], [], []
+        row, arena0 = 0, 0
+        for k, (name, share) in enumerate(ph["mix"].items()):
+            sc = SCENARIOS[name]
+            n_arenas = max(1, int(round(share * agents / sc["learners"])))
+            env = VecEnv(n_envs=n_arenas, threads=min(threads, n_arenas), seed=seed + 1009 * k,
+                         **scenario_config(name, ph["scripted_builds"], frameskip))
+            na = env.n_agents
+            env.set_groups([0] * sc["learners"] + [1] * sc["past"])
+            for a in range(n_arenas):
+                base = row + a * na
+                learner.extend(range(base, base + sc["learners"]))
+                past.extend(range(base + sc["learners"], base + na))
+                past_arena.extend([arena0 + a] * sc["past"])
+            self.parts.append(dict(name=name, group=sc["group"], env=env, lo=row, hi=row + n_arenas * na,
+                                   arenas=n_arenas, learners=n_arenas * sc["learners"]))
+            row += n_arenas * na
+            arena0 += n_arenas
+        self.n_rows = row
+        self.learner_rows = np.array(learner, dtype=np.int64)
+        self.past_rows = np.array(past, dtype=np.int64)
+        self.past_arena = np.array(past_arena, dtype=np.int64)
+        self.obs = np.zeros((row, OBS_SIZE), dtype=np.float32)
+        self.masks = np.zeros((row, MASK_SIZE), dtype=np.uint8)
+        self.rewards = np.zeros(row, dtype=np.float32)
+        self.terminals = np.zeros(row, dtype=np.uint8)
+        self.truncations = np.zeros(row, dtype=np.uint8)
+        self.seed = seed
+
+    def _gather(self):
+        for p in self.parts:
+            e = p["env"]
+            self.obs[p["lo"]:p["hi"]] = e.observations
+            self.masks[p["lo"]:p["hi"]] = e.masks
+            self.rewards[p["lo"]:p["hi"]] = e.rewards
+            self.terminals[p["lo"]:p["hi"]] = e.terminals
+            self.truncations[p["lo"]:p["hi"]] = e.truncations
+
+    def reset(self):
+        for k, p in enumerate(self.parts):
+            p["env"].reset(seed=self.seed + 1009 * k)
+        self._gather()
+        return self.obs, self.masks
+
+    def step(self, actions):
+        for p in self.parts:
+            p["env"].step(actions[p["lo"]:p["hi"]])
+        self._gather()
+        return self.obs, self.rewards, self.terminals, self.truncations, self.masks
+
+    def logs(self):
+        """Per arena group: {'agents': ..., 'opponents': ..., 'bots': ...} life statistics since the last
+        call, as (lives-weighted) sums that `merge_logs` can average, plus behaviour totals for all learners."""
+        by_group = {}
+        beh = None
+        for p in self.parts:
+            lg = p["env"].log()
+            g = by_group.setdefault(p["group"], {w: [] for w in ("agents", "opponents", "bots")})
+            for who in g:
+                if lg[who]["lives"] > 0:
+                    g[who].append(lg[who])
+            b = p["env"].behaviour()
+            beh = b if beh is None else _add_beh(beh, b)
+        return by_group, beh
+
+    def describe(self):
+        return [dict(scenario=p["name"], group=p["group"], arenas=p["arenas"], learners=p["learners"]) for p in self.parts]
+
+    def close(self):
+        for p in self.parts:
+            p["env"].close()
+
+
+def _add_beh(a, b):
+    out = {}
+    for who in a:
+        x, y = a[who], b[who]
+        d = {}
+        for k, v in x.items():
+            if isinstance(v, dict):
+                d[k] = {kk: vv + y[k][kk] for kk, vv in v.items()}
+            elif isinstance(v, list):
+                d[k] = [p + q for p, q in zip(v, y[k])]
+            else:
+                d[k] = v + y[k]
+        out[who] = d
+    return out
+
+
+def weighted_mean(rows, key):
+    """Mean of a per-life statistic over several log() results, weighted by lives."""
+    w = sum(r["lives"] for r in rows)
+    return sum(r[key] * r["lives"] for r in rows) / w if w else float("nan")
+
+
+def score_per_min(rows):
+    """Score gained per minute alive over several log() results (weighted by time alive)."""
+    t = sum(r["life_ticks"] * r["lives"] for r in rows)
+    return sum(r["score_per_min"] * r["life_ticks"] * r["lives"] for r in rows) / t if t else float("nan")
+
+
+class OpponentPool:
+    """Frozen past versions of the policy.
+
+    Holds the most recent `size` checkpoints plus the first one (an anchor that never drops
+    out, so forgetting how to beat an early version costs reward). `active` is the handful
+    currently placed in arenas; `resample` picks a new handful.
+    """
+
+    def __init__(self, size=16, n_active=4, seed=0):
+        self.size, self.n_active = size, n_active
+        self.members = []          # (step, Policy), oldest first
+        self.anchor = None
+        self.active = []           # (step, Policy)
+        self.rng = np.random.default_rng(seed)
+
+    @staticmethod
+    def _freeze(state_dict):
+        pol = Policy()
+        pol.load_state_dict({k: v.detach().cpu().clone() for k, v in state_dict.items()})
+        pol.eval()
+        for p in pol.parameters():
+            p.requires_grad_(False)
+        return pol
+
+    def add(self, step, state_dict):
+        entry = (int(step), self._freeze(state_dict))
+        if self.anchor is None:
+            self.anchor = entry
+        self.members.append(entry)
+        if len(self.members) > self.size:
+            self.members.pop(0)
+        if not self.active:
+            self.resample()
+
+    def load_dir(self, ckpt_dir):
+        """Refill from a run's checkpoints folder (used when resuming)."""
+        files = sorted(f for f in os.listdir(ckpt_dir) if f.startswith("step_") and f.endswith(".pt")) \
+            if os.path.isdir(ckpt_dir) else []
+        keep = files[:1] + [f for f in files[-self.size:] if f not in files[:1]]
+        for f in keep:
+            self.add(int(f[5:-3]), torch.load(os.path.join(ckpt_dir, f), map_location="cpu"))
+
+    def candidates(self):
+        out = list(self.members)
+        if self.anchor is not None and all(s != self.anchor[0] for s, _ in out):
+            out.insert(0, self.anchor)
+        return out
+
+    def resample(self):
+        c = self.candidates()
+        if not c:
+            self.active = []
+            return
+        idx = self.rng.choice(len(c), size=self.n_active, replace=len(c) < self.n_active)
+        self.active = [c[i] for i in idx]
+
+    def act(self, obs, masks, past_rows, past_arena, out):
+        """Fill out[past_rows] with actions from the active past selves (random if the pool is empty)."""
+        if len(past_rows) == 0:
+            return
+        if not self.active:
+            out[past_rows] = random_actions(masks[past_rows], self.rng)
+            return
+        slot = past_arena % len(self.active)
+        for k, (_, pol) in enumerate(self.active):
+            rows = past_rows[slot == k]
+            if len(rows) == 0:
+                continue
+            with torch.no_grad():
+                logits, _ = pol(torch.from_numpy(obs[rows]))
+                logits = masked_logits(logits, torch.from_numpy(masks[rows]))
+                a = torch.stack([torch.distributions.Categorical(logits=l).sample() for l in logits], 1)
+            out[rows] = a.numpy()
+
+
+def new_actions(n_rows):
+    return np.zeros((n_rows, N_HEADS), dtype=np.int32)

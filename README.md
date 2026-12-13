@@ -47,10 +47,29 @@ Following an agent shows its field of view, the entities in its observation, its
 ## Training
 
 ```bash
-PYTHONPATH=python .venv/bin/python python/train_ppo.py --preset farm --total-steps 30000000 --name my-run
+PYTHONPATH=python .venv/bin/python python/train_ppo.py --preset A-control --total-steps 50000000 --name my-run
 ```
 
-Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`, `eval/`, `notes.md`). Continue a run with `--resume runs/<run> --total-steps <new total>`; the weights and step count carry over, the optimizer starts fresh. The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`.
+One policy is trained with PPO on a mix of arena types. The mix shifts from phase to phase, and every phase keeps some of each earlier arena type, so earlier skills keep being practised (`python/diepsim/curriculum.py`).
+
+| Phase | Share of learning tanks | Moves on when |
+|---|---|---|
+| A-control | 80% farming, 10% duels against a hunter bot, 10% small free-for-all | the learner matches the farmer bot on score per minute and on survival time in farming arenas |
+| B-combat | 50% duels (itself, past selves, hunter bot), 30% small free-for-all, 20% farming | in duels it out-scores past selves by 15% and out-scores the hunter bot |
+| C-ffa | 50% small free-for-all, 30% free-for-all with 16, 32 and 48 tanks, 10% duels, 10% farming | you say so (evaluation rating flat, truce measure near zero) |
+| D-builds | as C, with the policy choosing its own stat points and upgrades | last phase |
+
+A gate must hold over the last 20 log points and the phase must have run for `--min-phase-steps` (5M) before the trainer advances; `--no-auto-advance` turns that off. The run page shows the phase and lets you change it by hand (this writes `control.json` in the run folder).
+
+- **Who drives the tanks.** In free-for-all arenas about 70% of tanks are the learner, 20% are frozen past versions of it and 10% are scripted bots. Only the learner's tanks produce training data. Past versions come from a pool of the 16 most recent checkpoints plus the first one, which never drops out; four are in play at a time and are re-picked every `--pool-resample` steps.
+- **Reward.** The same in every arena: the change in log(1 + score/100), minus the log score the game's respawn rule takes away on death plus 0.5, plus 0.25 per kill, capped at what dying would cost the killer at that moment.
+- **Scripted builds (phases A to C).** Each life is given a target tank class and a 33-point stat allocation, drawn from four templates with noise. Both are shown in the observation and applied automatically as levels allow; the stat and upgrade actions are masked off. Scripted bots get builds the same way.
+- **Start levels.** 40% of lives start at a random level from 1 to 45, so late-game tanks are practised. In duels both tanks start within 6 levels of a level drawn for that arena.
+- **Truce watch.** `behaviour/truce_time` is the share of time a tank spends within 600 units of another one more than 30 seconds after either last hurt the other. It should stay near zero.
+
+Each run is a folder under `runs/` (`run.json`, `status.json`, `metrics.jsonl`, `events.jsonl`, `stdout.log`, `checkpoints/`, `eval/`, `notes.md`). Continue a run with `--resume runs/<run> --total-steps <new total>`; the weights, step count, phase and past versions carry over, the optimizer starts fresh. The monitor only reads these files, so any trainer that writes them through `diepsim.runlog.RunLogger` shows up. Metric names follow `group/chart.series`, for example `game/score_per_min.agent`; the `arena_*` groups split results by arena type and by who drives the tank.
+
+Not done yet: the bridge to the classic client does not apply scripted builds, so it only suits policies from phase D. The network has no memory.
 
 ## Other commands
 
@@ -61,7 +80,7 @@ make parity              # 23 scenarios vs diepcustom (DIEPCUSTOM=../refs/diepcu
 make parity-double       # the same with a double-precision build of the C core
 make bench
 ./build/viewer play      # native raylib viewer
-PYTHONPATH=python python python/record.py --policy runs/<run>/policy.pt --out build/game.rpl
+PYTHONPATH=python python python/record.py --policy runs/<run>/policy.pt --arena small_ffa --out build/game.rpl
 ```
 
 `src/tankdefs.h` is generated from diepcustom's `TankDefinitions.json` by `tools/gen_tankdefs.py`; it is checked in, so diepcustom is only needed to regenerate it or run parity.

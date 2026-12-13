@@ -120,8 +120,10 @@ class RunStore:
             return False
         cfg = (_read_json(self.path(run_id, "run.json"), {}) or {}).get("config", {})
         cmd = [sys.executable, os.path.join(ROOT, "python", "train_ppo.py"), "--resume", self.path(run_id),
-               "--preset", cfg.get("preset", "farm"), "--total-steps", str(int(total_steps))]
-        for flag, key in (("--n-envs", "n_envs"), ("--threads", "threads"), ("--device", "device"),
+               "--total-steps", str(int(total_steps))]
+        if cfg.get("preset") in self.phases():
+            cmd += ["--preset", cfg["preset"]]
+        for flag, key in (("--agents", "agents"), ("--threads", "threads"), ("--device", "device"),
                           ("--ckpt-every", "ckpt_every"), ("--horizon", "horizon"), ("--lr", "lr")):
             if cfg.get(key) is not None:
                 cmd += [flag, str(cfg[key])]
@@ -267,7 +269,29 @@ class RunStore:
             return []
 
     # ---- launching and stopping ----
-    def launch(self, preset, total_steps, name=None, n_envs=None, threads=None, device=None, extra_args=None):
+    @staticmethod
+    def phases():
+        from diepsim import curriculum
+        return curriculum.PHASES
+
+    def env_flags(self, run_id):
+        """Simulator settings the run's policy expects wherever it plays (e.g. scripted builds)."""
+        try:
+            return dict(self.status(run_id).get("env_flags") or {})
+        except KeyError:
+            return {}
+
+    def set_phase(self, run_id, phase):
+        """Ask a running trainer to change phase; it picks this up within a few seconds."""
+        if phase not in self.phases() or self.status(run_id).get("state") != "running":
+            return False
+        tmp = self.path(run_id, "control.json.tmp")
+        with open(tmp, "w") as f:
+            json.dump(dict(phase=phase, t=time.time()), f)
+        os.replace(tmp, self.path(run_id, "control.json"))
+        return True
+
+    def launch(self, preset, total_steps, name=None, agents=None, threads=None, device=None, extra_args=None):
         run_id = (name or f"{preset}").strip().replace(" ", "-")
         run_id = "".join(c for c in run_id if c.isalnum() or c in "-_.") or preset
         run_id = f"{run_id}-{time.strftime('%m%d-%H%M%S')}"
@@ -275,8 +299,8 @@ class RunStore:
         os.makedirs(out)
         cmd = [sys.executable, os.path.join(ROOT, "python", "train_ppo.py"), "--preset", preset,
                "--total-steps", str(int(total_steps)), "--out", out, "--name", name or run_id]
-        if n_envs:
-            cmd += ["--n-envs", str(int(n_envs))]
+        if agents:
+            cmd += ["--agents", str(int(agents))]
         if threads:
             cmd += ["--threads", str(int(threads))]
         if device:

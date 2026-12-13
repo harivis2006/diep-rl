@@ -13,7 +13,7 @@ import math
 
 import numpy as np
 
-from . import (ACTION_DIMS, BULLET_KINDS, DRONE_KINDS, VIEW_HALF_H, VIEW_HALF_W, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
+from . import (ACTION_DIMS, BULLET_KINDS, DRONE_KINDS, VIEW_HALF_H, VIEW_HALF_W, ENT_COLS, K_PROJ, K_SHAPES, K_TANKS, MASK_SIZE, OBS_BUILD, OBS_SELF, OBS_SIZE, PL_COLS, PROJ_F,
                SHAPE_F, TANK_F, tank_table)
 
 E = {c: i for i, c in enumerate(ENT_COLS)}
@@ -79,6 +79,11 @@ def build_obs(ents, players, pi, tick, half, max_ticks=0):
     s[38] = p[P["kills"]] / 10.0
     s[39] = tick / max_ticks if max_ticks else 0
     s[40 + int(p[P["tank"]])] = 1.0
+    if p[P["build_on"]]:
+        s[OBS_BUILD] = 1.0
+        for k in range(8):
+            s[OBS_BUILD + 1 + k] = p[P[f"build_stat{k}"]] / 10.0
+        s[OBS_BUILD + 9 + int(p[P["build_tank"]])] = 1.0
 
     cx, cy = p[P["cam_x"]], p[P["cam_y"]]
     hw, hh = VIEW_HALF_W / p[P["fov"]], VIEW_HALF_H / p[P["fov"]]
@@ -136,7 +141,7 @@ def build_mask(players, pi):
     m[0] = 1
     m[ns] = 1
     p = players[pi]
-    if p[P["ent"]] < 0:
+    if p[P["ent"]] < 0 or p[P["build_on"]]:
         return m
     for k in range(8):
         m[1 + k] = p[P["stats_avail"]] > 0 and p[P[f"stat{k}"]] < p[P[f"lim{k}"]]

@@ -2,7 +2,8 @@
 
 A run is a directory under runs/ holding:
     run.json          static facts: name, command, config, versions, git commit
-    status.json       heartbeat: state, steps, speed, ETA, latest metrics
+    status.json       heartbeat: state, steps, speed, ETA, latest metrics, current phase and its arenas
+    control.json      written by the monitor: {"phase": "<name>", "t": <time>} asks the trainer to change phase
     metrics.jsonl     one JSON object per log point ({"step": ..., "t": ..., name: value})
     events.jsonl      checkpoints, notes, errors
     stdout.log        everything the trainer printed
@@ -62,6 +63,7 @@ class RunLogger:
         self.state = "running"
         self.steps = int(start_step)
         self.last = {}
+        self.info = {}
         self._speed = (self.t0, int(start_step), 0.0)
         self._out = open(os.path.join(out_dir, "stdout.log"), "a")
         sys.stdout = _Tee(sys.stdout, self._out)
@@ -100,7 +102,7 @@ class RunLogger:
         _write_json(os.path.join(self.dir, "status.json"), dict(
             state=self.state, pid=os.getpid(), host=socket.gethostname(), steps=self.steps,
             total_steps=self.total_steps, sps=sps, started=self.t0, updated=now,
-            eta_s=(remaining / sps if sps > 0 and self.state == "running" else None), last=self.last))
+            eta_s=(remaining / sps if sps > 0 and self.state == "running" else None), last=self.last, **self.info))
 
     def metrics(self, step, values):
         """Append one log point. Values that are not finite numbers are stored as null."""
@@ -117,6 +119,11 @@ class RunLogger:
         self.last = row
         self._metrics.write(json.dumps(row) + "\n")
         self._metrics.flush()
+        self._status()
+
+    def set_info(self, **info):
+        """Extra facts kept in status.json (e.g. the current phase and its arenas)."""
+        self.info.update(info)
         self._status()
 
     def event(self, kind, message, **data):
