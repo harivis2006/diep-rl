@@ -114,6 +114,7 @@ def main():
     ap.add_argument("--ent-coef", type=float, default=0.01)
     ap.add_argument("--vf-coef", type=float, default=0.5)
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--amp", action="store_true", help="mixed precision on CUDA (faster; off by default)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
@@ -156,7 +157,8 @@ def main():
                     extra=dict(preset=args.preset, n_params=n_params, agents=args.agents, device=str(dev),
                                torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS,
                                curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
-    pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed)
+    pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev)
+    amp = torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.amp and dev.type == "cuda")
     if args.resume:
         pool.load_dir(os.path.join(args.out, "checkpoints"))
     steps = start_step
@@ -211,7 +213,7 @@ def main():
             for t in range(T):
                 obs = torch.from_numpy(obs_np[env.learner_rows]).to(dev)
                 masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
-                with torch.no_grad():
+                with torch.no_grad(), amp:
                     a, logp, _, v = act(policy, obs, masks)
                 buf["obs"][t], buf["mask"][t], buf["act"][t], buf["logp"][t], buf["val"][t] = obs, masks, a, logp, v
                 actions[env.learner_rows] = a.cpu().numpy()
@@ -229,7 +231,8 @@ def main():
             masks = torch.from_numpy(mask_np[env.learner_rows]).to(dev)
             rew_b, val_b, done_b = buf["rew"], buf["val"], buf["done"]
             with torch.no_grad():
-                _, _, _, next_v = act(policy, obs, masks)
+                with amp:
+                    _, _, _, next_v = act(policy, obs, masks)
                 adv = torch.zeros_like(rew_b)
                 last = torch.zeros(N, device=dev)
                 for t in reversed(range(T)):
@@ -250,7 +253,8 @@ def main():
                 perm = torch.randperm(B, device=dev)
                 for k in range(args.minibatches):
                     idx = perm[k * mb:(k + 1) * mb]
-                    _, newlogp, ent, v = act(policy, fo[idx], fm[idx], fa[idx])
+                    with amp:
+                        _, newlogp, ent, v = act(policy, fo[idx], fm[idx], fa[idx])
                     ratio = (newlogp - flp[idx]).exp()
                     a_ = fadv[idx]
                     a_ = (a_ - a_.mean()) / (a_.std() + 1e-8)

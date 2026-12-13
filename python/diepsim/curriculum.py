@@ -217,17 +217,16 @@ class OpponentPool:
     currently placed in arenas; `resample` picks a new handful.
     """
 
-    def __init__(self, size=16, n_active=4, seed=0):
-        self.size, self.n_active = size, n_active
+    def __init__(self, size=16, n_active=4, seed=0, device="cpu"):
+        self.size, self.n_active, self.device = size, n_active, torch.device(device)
         self.members = []          # (step, Policy), oldest first
         self.anchor = None
         self.active = []           # (step, Policy)
         self.rng = np.random.default_rng(seed)
 
-    @staticmethod
-    def _freeze(state_dict):
-        pol = Policy()
-        pol.load_state_dict({k: v.detach().cpu().clone() for k, v in state_dict.items()})
+    def _freeze(self, state_dict):
+        pol = Policy().to(self.device)
+        pol.load_state_dict({k: v.detach().clone() for k, v in state_dict.items()})
         pol.eval()
         for p in pol.parameters():
             p.requires_grad_(False)
@@ -278,10 +277,10 @@ class OpponentPool:
             if len(rows) == 0:
                 continue
             with torch.no_grad():
-                logits, _ = pol(torch.from_numpy(obs[rows]))
-                logits = masked_logits(logits, torch.from_numpy(masks[rows]))
+                logits, _ = pol(torch.from_numpy(obs[rows]).to(self.device))
+                logits = masked_logits([l.float() for l in logits], torch.from_numpy(masks[rows]).to(self.device))
                 a = torch.stack([torch.distributions.Categorical(logits=l).sample() for l in logits], 1)
-            out[rows] = a.numpy()
+            out[rows] = a.cpu().numpy()
 
 
 def new_actions(n_rows):

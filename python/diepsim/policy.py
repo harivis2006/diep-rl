@@ -62,6 +62,7 @@ def masked_logits(logits, masks):
 
 def act(policy, obs, masks, actions=None):
     logits, value = policy(obs)
+    logits, value = [l.float() for l in logits], value.float()   # full precision from here on (mixed-precision runs)
     logits = masked_logits(logits, masks)
     dists = [torch.distributions.Categorical(logits=l) for l in logits]
     if actions is None:
