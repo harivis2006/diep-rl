@@ -73,7 +73,11 @@ Not done yet: the bridge to the classic client does not apply scripted builds, s
 
 ## Training on a GPU instance
 
-The trainer runs on CUDA with `--device cuda`; raise `--agents` to a few thousand and `--threads` to the core count. On an AWS g5.4xlarge (A10G, 16 vCPUs) it does about 60,000 to 72,000 decisions per second with 4,096 learning tanks, against about 12,000 on an M1 Pro CPU; `--amp` (mixed precision) adds roughly 10%. `tools/cloud.sh` starts and stops the instance, opens its monitor through an SSH tunnel at http://localhost:8001, and copies its runs back.
+```bash
+PYTHONPATH=python python python/train_ppo.py --device cuda --agents 8192 --threads 16 --compile --amp
+```
+
+Measured on an AWS g5.4xlarge (A10G, 16 vCPUs), phase C, decisions per second: 161,000 with 4,096 learning tanks, 206,000 with 8,192 and 240,000 with 16,384. An M1 Pro CPU does about 12,000. `--compile` (torch.compile) and `--amp` (mixed precision) are optional; a 30M-step phase A run learned the same with and without `--amp`. The `perf/time_share` chart shows where the time goes; on that instance the simulator (CPU) is the largest share, so more cores help more than a faster GPU. `tools/cloud.sh` starts and stops the instance, opens its monitor through an SSH tunnel at http://localhost:8001, and copies its runs back.
 
 ## Other commands
 
