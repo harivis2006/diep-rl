@@ -26,6 +26,20 @@ def configure(runs_dir):
     store = RunStore(runs_dir)
 
 
+@app.on_event("startup")
+async def _start_auto_eval():
+    import asyncio
+
+    async def loop():
+        while True:
+            await asyncio.sleep(10)
+            try:
+                await asyncio.to_thread(store.auto_eval_tick)
+            except Exception:
+                pass
+    asyncio.create_task(loop())
+
+
 def _presets():
     import importlib.util
     spec = importlib.util.spec_from_file_location("train_ppo", os.path.join(ROOT, "python", "train_ppo.py"))
@@ -94,6 +108,54 @@ def stop(run_id: str):
     return dict(stopped=_run(store.stop, run_id))
 
 
+class Notes(BaseModel):
+    text: str
+
+
+@app.put("/api/runs/{run_id}/notes")
+def set_notes(run_id: str, body: Notes):
+    _run(store.set_notes, run_id, body.text)
+    return dict(ok=True)
+
+
+@app.post("/api/runs/{run_id}/delete")
+def delete_run(run_id: str):
+    return dict(deleted=_run(store.delete, run_id))
+
+
+class Resume(BaseModel):
+    total_steps: int
+
+
+@app.post("/api/runs/{run_id}/resume")
+def resume_run(run_id: str, body: Resume):
+    return dict(resumed=_run(store.resume, run_id, body.total_steps))
+
+
+@app.get("/api/runs/{run_id}/eval")
+def run_eval(run_id: str):
+    return _run(store.eval_info, run_id)
+
+
+@app.post("/api/runs/{run_id}/eval")
+def start_eval(run_id: str, redo: bool = False):
+    return dict(started=_run(store.launch_eval, run_id, redo))
+
+
+class Settings(BaseModel):
+    auto_eval: bool | None = None
+
+
+@app.get("/api/settings")
+def get_settings():
+    return dict(store.settings(), eval_running=store.eval_running())
+
+
+@app.post("/api/settings")
+def set_settings(body: Settings):
+    return store.settings({k: v for k, v in body.model_dump().items() if v is not None})
+
+
 @app.get("/api/replays")
 def replays():
     out = []
@@ -103,6 +165,8 @@ def replays():
             for f in files:
                 if f.endswith(".rpl"):
                     p = os.path.join(dp, f)
+                    if os.sep + ".trash" + os.sep in p:
+                        continue
                     out.append(dict(file=os.path.relpath(p, root), size=os.path.getsize(p), time=os.path.getmtime(p)))
     out.sort(key=lambda r: -r["time"])
     return out
@@ -179,7 +243,8 @@ def bridge_act(state: BridgeState):
     except (KeyError, FileNotFoundError):
         raise HTTPException(404, "no such run or checkpoint")
     ents = np.asarray(state.ents, dtype=np.float32).reshape(-1, ds.ENT_F)
-    players = np.asarray(state.players, dtype=np.float32).reshape(-1, ds.PL_F)
+    rows = [list(r) + [0.0] * (ds.PL_F - len(r)) for r in state.players]  # the bridge sends the first 48 columns
+    players = np.asarray(rows, dtype=np.float32).reshape(-1, ds.PL_F)
     n = min(state.n_agents, len(players))
     obs = np.stack([rawobs.build_obs(ents, players, i, state.tick, state.half) for i in range(n)])
     masks = np.stack([rawobs.build_mask(players, i) for i in range(n)])
@@ -224,4 +289,12 @@ def index():
     return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class _FreshStatic(StaticFiles):
+    """Static files that the browser re-checks on every load, so an updated app is picked up at once."""
+    async def get_response(self, path, scope):
+        r = await super().get_response(path, scope)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", _FreshStatic(directory=STATIC), name="static")

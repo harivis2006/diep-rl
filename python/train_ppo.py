@@ -71,7 +71,17 @@ def main():
     ap.add_argument("--name", default=None, help="display name in the monitor")
     ap.add_argument("--log-every", type=int, default=5, help="iterations between log points")
     ap.add_argument("--ckpt-every", type=int, default=2_000_000, help="steps between checkpoints")
+    ap.add_argument("--resume", default=None, help="run directory to continue (loads its policy.pt and step count; "
+                                                   "the optimizer starts fresh)")
     args = ap.parse_args()
+    start_step = 0
+    if args.resume:
+        import json
+        args.out = args.resume
+        try:
+            start_step = int(json.load(open(os.path.join(args.resume, "status.json")))["steps"])
+        except (OSError, ValueError, KeyError):
+            start_step = 0
     if args.out is None:
         args.out = os.path.join("runs", f"{args.preset}-{time.strftime('%m%d-%H%M%S')}")
 
@@ -82,10 +92,12 @@ def main():
     env = ds.VecEnv(n_envs=args.n_envs, threads=args.threads, seed=args.seed, **PRESETS[args.preset])
     N, T = env.num_agents, args.horizon
     policy = Policy().to(dev)
+    if args.resume:
+        policy.load_state_dict(torch.load(os.path.join(args.resume, "policy.pt"), map_location=dev))
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
     n_params = sum(p.numel() for p in policy.parameters())
     run = RunLogger(args.out, dict(vars(args), env=PRESETS[args.preset]), args.total_steps, name=args.name,
-                    extra=dict(preset=args.preset, n_params=n_params, agents=N, device=str(dev),
+                    start_step=start_step, extra=dict(preset=args.preset, n_params=n_params, agents=N, device=str(dev),
                                torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS))
     print(f"preset {args.preset}: {args.n_envs} arenas x {env.n_agents} agents = {N} agents, "
           f"{n_params:,} params, device {dev}")
@@ -101,8 +113,10 @@ def main():
 
     obs = torch.from_numpy(env.reset(seed=args.seed).copy()).to(dev)
     masks = torch.from_numpy(env.masks.copy()).to(dev)
-    steps, t0, it, next_ckpt = 0, time.time(), 0, args.ckpt_every
-    t_log, s_log = t0, 0
+    steps, t0, it = start_step, time.time(), 0
+    next_ckpt = (start_step // args.ckpt_every + 1) * args.ckpt_every
+    t_log, s_log = t0, start_step
+    seen_tanks = set()
     agg = {"agents": [], "bots": []}
     try:
         while steps < args.total_steps:
@@ -208,6 +222,31 @@ def main():
                 }
                 for hname, he in zip(ds.HEAD_NAMES, head_ent):
                     m[f"entropy/by_head.{hname}"] = he
+                beh = env.behaviour()
+                for who, tag in (("agents", "agent"), ("bots", "scripted bot")):
+                    b = beh[who]
+                    life = max(b["life_ticks"], 1.0)
+                    if b["lives"] <= 0:
+                        continue
+                    m[f"behaviour/time_with_enemy_on_screen.{tag}"] = b["near_ticks"] / life
+                    m[f"behaviour/time_firing.{tag}"] = b["fire_ticks"] / life
+                    m[f"behaviour/time_moving.{tag}"] = b["move_ticks"] / life
+                    m[f"behaviour/damage_dealt_per_min.{tag}"] = b["dmg_dealt"] / life * 1500
+                    m[f"behaviour/damage_taken_per_min.{tag}"] = b["dmg_taken"] / life * 1500
+                    gain = b["gain_shapes"] + b["gain_kills"]
+                    m[f"behaviour/score_share_from_kills.{tag}"] = b["gain_kills"] / gain if gain > 0 else 0.0
+                b = beh["agents"]
+                if b["lives"] > 0:
+                    for cause, cnt in b["cause"].items():
+                        m[f"behaviour/how_lives_end.{cause}"] = cnt / b["lives"]
+                    for sname, pts in zip(ds.STAT_NAMES, b["stats"]):
+                        m[f"build/stat_points_per_life.{sname}"] = pts / b["lives"]
+                    m["build/unspent_stat_points"] = b["unspent"] / b["lives"]
+                    for tid, cnt in enumerate(b["tanks"]):
+                        if cnt / b["lives"] >= 0.02:
+                            seen_tanks.add(tid)
+                    for tid in sorted(seen_tanks):
+                        m[f"build/tank_class_at_end_of_life.{ds.TANK_NAMES[tid]}"] = b["tanks"][tid] / b["lives"]
                 run.metrics(steps, m)
                 print(f"{steps / 1e6:7.2f}M steps {sps:8,.0f}/s | score/min agent {m['game/score_per_min.agent']:6.0f} "
                       f"bot {m['game/score_per_min.scripted bot']:6.0f} | lvl {m['game/level_at_death.agent']:4.1f} | "

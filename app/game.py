@@ -48,11 +48,21 @@ def read_replay(path):
     return seed, cfg, acts[:steps * na * ds.N_HEADS].reshape(steps, na, ds.N_HEADS).copy()
 
 
+def write_replay(path, seed, cfg, actions):
+    """Write a recording in the same format the simulator's own recorder uses."""
+    with open(path, "wb") as f:
+        f.write(b"DIEPRPL1")
+        f.write(struct.pack("<Q", int(seed)))
+        f.write(bytes(cfg))
+        for a in actions:
+            f.write(np.ascontiguousarray(a, dtype=np.int32).tobytes())
+
+
 class GameSession:
     def __init__(self, ws, store):
         self.ws, self.store = ws, store
         self.env = None
-        self.policy = None
+        self.policies = []
         self.task = None
         self.speed, self.paused, self.step_once = 1.0, False, False
         self.follow = 0
@@ -60,13 +70,24 @@ class GameSession:
         self.inputs = dict(mvx=0.0, mvy=0.0, mx=0.0, my=0.0, fire=0, repel=0)
         self.greedy = False
         self.insight_on = True
+        self.seek_to = None
 
     # ---- setup ----
+    def _load(self, run, ckpt):
+        if not run:
+            return None, None
+        path = self.store.path(run, *(ckpt or "policy.pt").split("/"))
+        if not os.path.isfile(path):
+            return None, None
+        from diepsim.policy import load_policy
+        return load_policy(path), f"{run} / {ckpt or 'policy.pt'}"
+
     async def start(self, msg):
         await self.stop()
         mode = msg.get("mode", "bots")
         self.mode = mode
-        self.replay_actions, self.replay_i = None, 0
+        self.fixed = False               # True when the action log is a finished recording
+        self.log, self.pos = [], 0       # one action array per decision; pos = decisions applied so far
         seed = int(msg.get("seed") or (time.time_ns() % 2**31))
         cfg = dict(VIEW_PRESETS[msg.get("arena", "small")])
         for k in ("arena_size", "n_shapes", "n_agents", "n_bots", "spawn_level"):
@@ -78,27 +99,34 @@ class GameSession:
             cfg["n_bots"] = max(cfg["n_bots"], 2)
         if mode == "play":
             cfg["n_agents"] = max(cfg["n_agents"], 1)
-        policy_path = None
-        if msg.get("run") and mode in ("policy", "play"):
-            policy_path = self.store.path(msg["run"], *(msg.get("checkpoint") or "policy.pt").split("/"))
-            if not os.path.isfile(policy_path):
-                policy_path = None
-        if mode == "play" and policy_path is None:
+        pol_a, label_a = (None, None)
+        pol_b, label_b = (None, None)
+        if mode in ("policy", "play"):
+            pol_a, label_a = self._load(msg.get("run"), msg.get("checkpoint"))
+            if pol_a is not None:
+                pol_b, label_b = self._load(msg.get("rival_run"), msg.get("rival_checkpoint"))
+        if mode == "play" and pol_a is None:
             cfg["n_agents"] = 1
+        names = roles = None
         if mode == "replay":
-            seed, rc, self.replay_actions = read_replay(self._replay_path(msg["file"]))
+            path = self._replay_path(msg["file"])
+            seed, rc, acts = read_replay(path)
+            self.log, self.fixed = list(acts), True
             cfg = {name: getattr(rc, name) for name, _ in ds.DiepConfig._fields_}
+            try:
+                with open(path + ".json") as f:
+                    side = json.load(f)
+                names, roles = side.get("names"), side.get("roles")
+            except (OSError, ValueError):
+                pass
         else:
             cfg.update(max_ticks=0, frameskip=4)
             players = cfg["n_agents"] + cfg["n_bots"]
             cfg["max_entities"] = max(2048, cfg["n_shapes"] * 2 + players * 150)
         if cfg["n_agents"] + cfg["n_bots"] > ds.MAX_PLAYERS:
             raise ValueError(f"at most {ds.MAX_PLAYERS} players")
-        self.policy = None
-        if policy_path:
-            from diepsim.policy import load_policy
-            self.policy = load_policy(policy_path)
-        self.policy_label = (f"{msg['run']} / {msg.get('checkpoint') or 'policy.pt'}" if policy_path else None)
+        self.policies = [pol_a, pol_b]
+        self.policy_label = label_a if not label_b else f"{label_a}  vs  {label_b}"
         self.env = ds.VecEnv(n_envs=1, seed=seed, **cfg)
         self.env.reset(seed=seed)
         self.rng = np.random.default_rng(seed)
@@ -108,21 +136,33 @@ class GameSession:
             self.env.set_manual(self.human, True)
         self.follow = 0
         self.k = 0
-        self.last_reward = np.zeros(max(self.env.n_agents, 1), dtype=np.float32)
         na, nb = self.env.n_agents, self.env.config.n_bots
-        names, roles = [], []
-        for i in range(na + nb):
-            if i == self.human:
-                names.append("you"); roles.append("human")
-            elif i < na:
-                names.append(f"agent {i + 1}"); roles.append("agent" if self.policy or mode == "replay" else "random")
-            else:
-                names.append(f"bot {i - na + 1}"); roles.append("bot")
+        self.last_reward = np.zeros(max(na, 1), dtype=np.float32)
+        # which policy drives each agent slot: 0 = main, 1 = rival (alternating when a rival is set)
+        self.assign = np.array([(i % 2 if pol_b is not None else 0) for i in range(na)], dtype=np.int64)
+        if self.human >= 0 and na:
+            self.assign[0] = -1
+        if names is None:
+            names, roles = [], []
+            for i in range(na + nb):
+                if i == self.human:
+                    names.append("you"); roles.append("human")
+                elif i < na:
+                    if pol_a is None:
+                        names.append(f"agent {i + 1}"); roles.append("random")
+                    elif pol_b is not None:
+                        side = self.assign[i]
+                        names.append(f"{'B' if side else 'A'} {i // 2 + 1}"); roles.append("rival" if side else "agent")
+                    else:
+                        names.append(f"agent {i + 1}"); roles.append("agent")
+                else:
+                    names.append(f"bot {i - na + 1}"); roles.append("bot")
+        self.names, self.roles = names, roles
         await self.ws.send_text(json.dumps(dict(
             type="start", mode=mode, seed=seed, names=names, roles=roles, n_agents=na, n_bots=nb,
             arena_size=float(self.env.config.arena_size), frameskip=int(self.env.config.frameskip),
-            policy=self.policy_label, human=self.human, cols=SEND_COLS,
-            replay_steps=(len(self.replay_actions) if self.replay_actions is not None else None))))
+            policy=self.policy_label, human=self.human, cols=SEND_COLS, versus=pol_b is not None,
+            can_seek=self.human < 0, fixed=self.fixed, replay_steps=(len(self.log) if self.fixed else None))))
         self.task = asyncio.create_task(self._loop())
 
     def _replay_path(self, rel):
@@ -145,36 +185,53 @@ class GameSession:
             self.env = None
 
     # ---- stepping ----
-    def _decide(self):
-        """Choose this decision's actions; returns the insight dict for the followed agent (or None)."""
+    def _forward(self):
+        """Run the policies on the current observations: (sampled actions, probabilities, values) or None."""
         env = self.env
-        na = env.n_agents
-        if na == 0:
-            return np.zeros((0, ds.N_HEADS), dtype=np.int32), None
-        insight = None
-        if self.replay_actions is not None:
-            if self.replay_i >= len(self.replay_actions):
-                return None, None
-            a = self.replay_actions[self.replay_i]
-            self.replay_i += 1
-            return a, None
-        if self.policy is None:
-            return ds.random_actions(env.masks, self.rng), None
+        if env.n_agents == 0 or all(p is None for p in self.policies):
+            return None
         import torch
         from diepsim.policy import masked_logits
-        with torch.no_grad():
-            obs = torch.from_numpy(env.observations.copy())
-            masks = torch.from_numpy(env.masks.copy())
-            logits, value = self.policy(obs)
-            logits = masked_logits(logits, masks)
-            probs = [torch.softmax(l, -1) for l in logits]
-            if self.greedy:
-                a = torch.stack([p.argmax(-1) for p in probs], 1)
-            else:
-                a = torch.stack([torch.multinomial(p, 1).squeeze(1) for p in probs], 1)
-        a = a.numpy().astype(np.int32)
+        na = env.n_agents
+        acts = ds.random_actions(env.masks, self.rng)
+        probs_out, values = [None] * na, np.zeros(na, dtype=np.float32)
+        obs, masks = env.observations.copy(), env.masks.copy()
+        for k, pol in enumerate(self.policies):
+            rows = np.nonzero(self.assign == k)[0]
+            if pol is None or len(rows) == 0:
+                continue
+            with torch.no_grad():
+                logits, value = pol(torch.from_numpy(obs[rows]))
+                probs = [torch.softmax(l, -1) for l in masked_logits(logits, torch.from_numpy(masks[rows]))]
+                if self.greedy:
+                    a = torch.stack([p.argmax(-1) for p in probs], 1)
+                else:
+                    a = torch.stack([torch.multinomial(p, 1).squeeze(1) for p in probs], 1)
+            acts[rows] = a.numpy()
+            for j, r in enumerate(rows):
+                probs_out[r] = [p[j] for p in probs]
+                values[r] = float(value[j])
+        return acts, probs_out, values
+
+    def _decide(self):
+        """This decision's actions (from the log when replaying or rewound) and the insight for the followed tank."""
+        env = self.env
+        na = env.n_agents
+        fwd = None
+        if self.pos < len(self.log):
+            a = self.log[self.pos]
+            if self.insight_on and not self.fixed:
+                fwd = self._forward()
+        elif self.fixed:
+            return None, None
+        else:
+            fwd = self._forward()
+            a = fwd[0] if fwd else (ds.random_actions(env.masks, self.rng) if na else np.zeros((0, ds.N_HEADS), dtype=np.int32))
+            self.log.append(np.array(a, dtype=np.int32))
+        self.pos += 1
+        insight = None
         f = self.follow
-        if self.insight_on and 0 <= f < na and f != self.human:
+        if fwd and self.insight_on and 0 <= f < na and fwd[1][f] is not None:
             o = env.observations[f]
             seen = []
             off = ds.OBS_SELF
@@ -184,9 +241,9 @@ class GameSession:
                 for row in block[block[:, -1] > 0]:
                     seen.append([kind, round(float(row[0]) * 1000, 1), round(float(row[1]) * 1000, 1)])
                 off += k * nf
-            insight = dict(type="insight", player=f, value=float(value[f]), reward=float(self.last_reward[f]),
-                           action=a[f].tolist(), heads=ds.HEAD_NAMES,
-                           probs=[[round(float(x), 4) for x in p[f]] for p in probs], seen=seen)
+            insight = dict(type="insight", player=f, value=float(fwd[2][f]), reward=float(self.last_reward[f]),
+                           action=[int(x) for x in a[f]], heads=ds.HEAD_NAMES,
+                           probs=[[round(float(x), 4) for x in p] for p in fwd[1][f]], seen=seen)
         return a, insight
 
     def _tick(self):
@@ -211,6 +268,26 @@ class GameSession:
             self.k = 0
         return insight, False
 
+    def _seek(self, pos):
+        """Jump to decision `pos` by replaying the logged actions from the start (the simulator is deterministic)."""
+        pos = int(max(0, min(pos, len(self.log))))
+        env = self.env
+        env.reset(seed=self.seed)
+        for i in range(pos):
+            env.step(self.log[i])
+        self.pos, self.k = pos, 0
+
+    def _save(self, name):
+        root = os.path.dirname(self.store.dir)
+        d = os.path.join(root, "replays")
+        os.makedirs(d, exist_ok=True)
+        safe = "".join(c for c in (name or "game") if c.isalnum() or c in "-_ ").strip().replace(" ", "-") or "game"
+        path = os.path.join(d, f"{safe}-{time.strftime('%m%d-%H%M%S')}.rpl")
+        write_replay(path, self.seed, self.env.config, self.log)
+        with open(path + ".json", "w") as f:
+            json.dump(dict(names=self.names, roles=self.roles, policy=self.policy_label), f)
+        return os.path.relpath(path, root)
+
     def _frame(self):
         env = self.env
         ents, players = env.export_state()
@@ -222,31 +299,39 @@ class GameSession:
             sel = ents[(np.abs(x - cx) - s < hw) & (np.abs(y - cy) - s < hh)]
         body = sel[:, _SEND_IDX] if len(sel) else np.zeros((0, len(_SEND_IDX)), dtype=np.float32)
         header = np.array([info["tick"], len(body), len(players), info["half"], self.speed, float(self.paused),
-                           self.follow, len(ents), self.replay_i, ds.PL_F, len(_SEND_IDX), 0], dtype=np.float32)
+                           self.follow, len(ents), self.pos, ds.PL_F, len(_SEND_IDX), len(self.log)], dtype=np.float32)
         return header.tobytes() + np.ascontiguousarray(body).tobytes() + np.ascontiguousarray(players).tobytes()
 
     async def _loop(self):
         next_t = time.perf_counter()
+        ended = False
         try:
             await self.ws.send_bytes(self._frame())
             while True:
-                if self.paused and not self.step_once:
+                if self.seek_to is not None:
+                    target, self.seek_to = self.seek_to, None
+                    await asyncio.to_thread(self._seek, target)
+                    ended = False
+                    await self.ws.send_text(json.dumps(dict(type="seeked", pos=self.pos)))
+                    await self.ws.send_bytes(self._frame())
+                    next_t = time.perf_counter()
+                    continue
+                if ended or (self.paused and not self.step_once):
                     await asyncio.sleep(0.05)
                     next_t = time.perf_counter()
                     continue
                 per_frame = max(1, round(self.speed / 1.25)) if self.speed > 1.25 else 1
-                finished = False
                 for _ in range(per_frame):
-                    insight, finished = self._tick()
+                    insight, ended = self._tick()
                     if insight:
                         await self.ws.send_text(json.dumps(insight))
-                    if finished:
+                    if ended:
                         break
                 self.step_once = False
                 await self.ws.send_bytes(self._frame())
-                if finished:
+                if ended:   # a recording reached its end: stay connected so the user can rewind
                     await self.ws.send_text(json.dumps(dict(type="end")))
-                    return
+                    continue
                 next_t += per_frame / (TPS * self.speed)
                 delay = next_t - time.perf_counter()
                 if delay > 0:
@@ -283,6 +368,13 @@ class GameSession:
             self.view = None if msg.get("all") else (float(msg["x"]), float(msg["y"]), float(msg["hw"]), float(msg["hh"]))
         elif t == "greedy":
             self.greedy = bool(msg["value"])
+        elif t == "seek" and self.env is not None and self.human < 0:
+            self.seek_to = int(msg["pos"])
+        elif t == "save" and self.env is not None and self.human < 0:
+            try:
+                await self.ws.send_text(json.dumps(dict(type="saved", file=self._save(msg.get("name")))))
+            except Exception as ex:
+                await self.ws.send_text(json.dumps(dict(type="error", message=str(ex))))
         elif t == "input" and self.env is not None:
             for k in ("mvx", "mvy", "mx", "my"):
                 self.inputs[k] = float(msg.get(k, 0))

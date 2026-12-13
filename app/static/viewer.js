@@ -14,9 +14,9 @@ export async function watchPage(main, q) {
   // ---- state ----
   let ws, info = null, frame = null, prev = null, frameAt = 0, frameGap = 40, cols = {}, NC = 17;
   let follow = 0, overview = false, zoomMul = 1, pan = { x: 0, y: 0 }, cam = { x: 0, y: 0, s: 0.2 };
-  let speed = 1, paused = false, showObs = true, insight = null, ended = false;
+  let speed = 1, paused = false, showObs = true, insight = null, ended = false, notice = "";
   const keys = new Set(); let mouse = { x: 0, y: 0, l: false, r: false }, lastInput = "";
-  const colors = {}; for (const n of ["bg", "out", "grid", "text", "barrel", "line", "agent", "bot", "human", "random", "square", "triangle", "pentagon", "crasher"]) colors[n] = cssVar("--g-" + n);
+  const colors = {}; for (const n of ["bg", "out", "grid", "text", "barrel", "line", "agent", "bot", "human", "random", "rival", "square", "triangle", "pentagon", "crasher"]) colors[n] = cssVar("--g-" + n);
 
   // ---- layout ----
   const canvas = h("canvas", { tabindex: 0 });
@@ -28,7 +28,15 @@ export async function watchPage(main, q) {
   const speedLbl = h("button", { disabled: true }, "1×");
   const bPrev = btn("◀", "Previous player (Shift+Tab)", () => setFollow(follow - 1)), bNext = btn("▶", "Next player (Tab)", () => setFollow(follow + 1));
   const bOver = btn("Whole map", "Toggle whole-map view (O)", () => setOverview(!overview));
-  const controls = h("div", { class: "controls" }, bPause, bStep, bSlow, speedLbl, bFast, bPrev, bNext, bOver);
+  // timeline: every watched game can be rewound, because the server keeps the actions and the simulator is deterministic
+  let scrubbing = false;
+  const timeline = h("input", { type: "range", min: 0, max: 1, value: 0, title: "Drag to rewind or jump ahead",
+    oninput: () => { scrubbing = true; }, onchange: () => { send({ type: "seek", pos: +timeline.value }); scrubbing = false; } });
+  const timeLbl = h("span", { class: "time" }, "0:00");
+  const bRestart = btn("⏮", "Back to the start", () => send({ type: "seek", pos: 0 }));
+  const bSave = btn("Save", "Save this game as a recording", () => { const name = prompt("Name for this recording", "game"); if (name != null) send({ type: "save", name }); });
+  const seekBox = h("span", { style: { display: "none", alignItems: "center", gap: "6px" } }, bRestart, timeline, timeLbl, bSave);
+  const controls = h("div", { class: "controls" }, bPause, bStep, bSlow, speedLbl, bFast, seekBox, bPrev, bNext, bOver);
   const stage = h("div", { class: "stage" }, canvas, hud, controls);
 
   const sel = (opts, value) => { const s = h("select", {}, ...opts.map(([v, t]) => h("option", { value: v }, t))); if (value != null) s.value = value; return s; };
@@ -36,13 +44,16 @@ export async function watchPage(main, q) {
   const withCk = runs.filter(r => r.n_checkpoints);
   const fRun = sel([["", "none (random actions)"], ...withCk.map(r => [r.id, r.name])], q.run || (withCk[0] || {}).id || "");
   const fCk = sel([["policy.pt", "Latest"]]);
+  const fRival = sel([["", "none"], ...withCk.map(r => [r.id, r.name])], q.rival || "");
+  const fRivalCk = sel([["policy.pt", "Latest"]]);
   const fArena = sel([["small", "Small (4,000 wide)"], ["duel", "Duel (2 tanks)"], ["medium", "Medium (8,000 wide)"], ["full", "Full FFA (22,300 wide)"]], q.arena || "small");
   const fBots = sel([["mixed", "Mixed"], ["farmer", "Farmers"], ["hunter", "Hunters"], ["random", "Random"], ["idle", "Idle"]]);
   const fSeed = h("input", { placeholder: "random", value: q.seed || "" });
-  const fReplay = sel(replays.length ? replays.map(r => [r.file, r.file]) : [["", "no recordings found"]]);
+  const replayLabel = f => { const m = f.match(/^runs\/(.+)\/eval\/replays\/step_0*(\d+)\.rpl$/); return m ? `${m[1]}: evaluation at ${fmtSteps(+m[2])} steps` : f.replace(/^replays\//, "").replace(/\.rpl$/, ""); };
+  const fReplay = sel(replays.length ? replays.map(r => [r.file, replayLabel(r.file)]) : [["", "no recordings found"]], q.file || undefined);
   const fGreedy = h("input", { type: "checkbox", style: { width: "auto" }, onchange: e => send({ type: "greedy", value: e.target.checked }) });
   const fObs = h("input", { type: "checkbox", style: { width: "auto" }, checked: true, onchange: e => { showObs = e.target.checked; } });
-  const rows = { run: [h("div", {}, "Policy"), fRun], ck: [h("div", {}, "Checkpoint"), fCk], arena: [h("div", {}, "Arena"), fArena], bots: [h("div", {}, "Bots"), fBots], seed: [h("div", {}, "Seed"), fSeed], replay: [h("div", {}, "Recording"), fReplay] };
+  const rows = { run: [h("div", {}, "Policy"), fRun], ck: [h("div", {}, "Checkpoint"), fCk], rival: [h("div", { title: "A second policy to play against the first: half the agents use each" }, "Versus"), fRival], rivalCk: [h("div", {}, "Its checkpoint"), fRivalCk], arena: [h("div", {}, "Arena"), fArena], bots: [h("div", {}, "Bots"), fBots], seed: [h("div", {}, "Seed"), fSeed], replay: [h("div", {}, "Recording"), fReplay] };
   const setup = h("div", { class: "form" }, h("div", {}, "Mode"), fMode, ...Object.values(rows).flat());
   const startBtn = h("button", { class: "primary", onclick: start }, "Start");
   const pPlayer = h("div"), pInsight = h("div"), pBoard = h("div", { class: "lb" }), pBridge = h("div");
@@ -66,6 +77,7 @@ export async function watchPage(main, q) {
   function syncForm() {
     const m = fMode.value, show = (k, on) => rows[k].forEach(e => e.style.display = on ? "" : "none");
     show("run", m === "policy" || m === "play"); show("ck", (m === "policy" || m === "play") && fRun.value);
+    show("rival", (m === "policy" || m === "play") && fRun.value); show("rivalCk", (m === "policy" || m === "play") && fRun.value && fRival.value);
     show("arena", m !== "replay"); show("bots", m !== "replay"); show("seed", m !== "replay"); show("replay", m === "replay");
   }
   async function loadCks() {
@@ -76,8 +88,14 @@ export async function watchPage(main, q) {
     if (q.ckpt && [...fCk.options].some(o => o.value === q.ckpt)) { fCk.value = q.ckpt; q.ckpt = null; }
     syncForm();
   }
-  fMode.onchange = syncForm; fRun.onchange = loadCks;
-  await loadCks();
+  async function loadRivalCks() {
+    fRivalCk.replaceChildren(h("option", { value: "policy.pt" }, "Latest"));
+    if (fRival.value) { const d = await api(`/api/runs/${encodeURIComponent(fRival.value)}`); for (const c of [...d.checkpoints].reverse()) if (!c.latest) fRivalCk.append(h("option", { value: c.file }, fmtSteps(c.step) + " steps")); }
+    if (q.rivalCkpt && [...fRivalCk.options].some(o => o.value === q.rivalCkpt)) { fRivalCk.value = q.rivalCkpt; q.rivalCkpt = null; }
+    syncForm();
+  }
+  fMode.onchange = syncForm; fRun.onchange = loadCks; fRival.onchange = loadRivalCks;
+  await loadCks(); await loadRivalCks();
 
   // ---- connection ----
   function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
@@ -96,6 +114,8 @@ export async function watchPage(main, q) {
         if (m.type === "start") { info = m; frame = prev = null; ended = false; insight = null; cols = Object.fromEntries(m.cols.map((c, i) => [c, i])); NC = m.cols.length; follow = Math.max(0, m.human); overview = false; zoomMul = 1; pan = { x: 0, y: 0 }; bOver.classList.remove("on"); send({ type: "follow", player: follow }); canvas.focus(); }
         else if (m.type === "insight") { insight = m; if (frame) { const te = frame.p[m.player * NPL + P.ent]; for (let i = 0; i < frame.n; i++) if (frame.e[i * NC + cols.id] === te) { m.x0 = frame.e[i * NC + cols.x]; m.y0 = frame.e[i * NC + cols.y]; } } }
         else if (m.type === "end") { ended = true; }
+        else if (m.type === "seeked") { ended = false; prev = null; insight = null; }
+        else if (m.type === "saved") { notice = "Saved as " + m.file; setTimeout(() => notice = "", 6000); api("/api/replays").then(rs => { const cur = fReplay.value; fReplay.replaceChildren(...rs.map(r => h("option", { value: r.file }, replayLabel(r.file)))); if (cur) fReplay.value = cur; }); }
         else if (m.type === "error") hud.textContent = "Error: " + m.message;
       };
     });
@@ -103,7 +123,7 @@ export async function watchPage(main, q) {
   async function start() {
     if (!ws || ws.readyState !== 1) await connect();
     const m = { type: "start", mode: fMode.value, arena: fArena.value, bot_kind: fBots.value, seed: fSeed.value ? +fSeed.value : null };
-    if (m.mode === "policy" || m.mode === "play") { m.run = fRun.value || null; m.checkpoint = fCk.value; }
+    if (m.mode === "policy" || m.mode === "play") { m.run = fRun.value || null; m.checkpoint = fCk.value; if (fRival.value) { m.rival_run = fRival.value; m.rival_checkpoint = fRivalCk.value; } }
     if (m.mode === "replay") m.file = fReplay.value;
     speed = 1; paused = false; speedLbl.textContent = "1×"; bPause.textContent = "Pause";
     send(m); send({ type: "greedy", value: fGreedy.checked });
@@ -151,7 +171,7 @@ export async function watchPage(main, q) {
   const inputTimer = setInterval(sendInput, 33);
 
   // ---- drawing ----
-  const roleColor = i => colors[(info.roles[i] === "human" ? "human" : info.roles[i] === "bot" ? "bot" : info.roles[i] === "random" ? "random" : "agent")];
+  const roleColor = i => colors[["human", "bot", "random", "rival"].includes(info.roles[i]) ? info.roles[i] : "agent"];
   const shapeColor = s => [colors.square, colors.triangle, colors.pentagon, colors.pentagon, colors.crasher, colors.crasher][s] || "#fff";
   function poly(g, x, y, r, n, rot) { g.beginPath(); for (let i = 0; i < n; i++) { const a = rot + i * 2 * Math.PI / n; i ? g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); }
 
@@ -258,7 +278,12 @@ export async function watchPage(main, q) {
     g.fillStyle = "rgba(0,0,0,.55)"; g.fillRect(mx0 - 4, my0 - 4, mm + 8, mm + 8); g.strokeStyle = "#3a4353"; g.strokeRect(mx0, my0, mm, mm);
     for (let i = 0; i < frame.np; i++) { const o = i * NPL; if (p[o + P.ent] < 0) continue; g.fillStyle = roleColor(i); const r = i === follow ? 4 : 2.5; g.beginPath(); g.arc(mx0 + (p[o + P.cam_x] + half) * ms, my0 + (p[o + P.cam_y] + half) * ms, r, 0, 7); g.fill(); if (i === follow) { g.strokeStyle = "#fff"; g.lineWidth = 1; g.stroke(); } }
     g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 1; { const x0 = Math.max(0, (cam.x - vw + half) * ms), y0 = Math.max(0, (cam.y - vh + half) * ms), x1 = Math.min(mm, (cam.x + vw + half) * ms), y1 = Math.min(mm, (cam.y + vh + half) * ms); if (x1 > x0 && y1 > y0) g.strokeRect(mx0 + x0, my0 + y0, x1 - x0, y1 - y0); }
-    hud.textContent = `${info.mode === "replay" ? "Replay" : info.mode === "play" ? "You are playing" : info.mode === "bots" ? "Scripted bots" : info.policy || "Random actions"} · tick ${frame.h[0]} (${fmtNum(frame.h[0] / 25)} s) · ${frame.h[7]} entities · seed ${info.seed}${ended ? " · recording finished" : ""}`;
+    hud.textContent = `${info.mode === "replay" ? "Replay" : info.mode === "play" ? "You are playing" : info.mode === "bots" ? "Scripted bots" : info.policy || "Random actions"} · tick ${frame.h[0]} (${fmtNum(frame.h[0] / 25)} s) · ${frame.h[7]} entities · seed ${info.seed}${ended ? " · end of recording (drag the timeline to rewind)" : ""}${notice ? " · " + notice : ""}`;
+    // timeline
+    seekBox.style.display = info.can_seek ? "inline-flex" : "none";
+    const pos = frame.h[8], total = Math.max(frame.h[11], pos, 1), secs = n => { const t = Math.round(n * info.frameskip / 25); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+    if (!scrubbing) { timeline.max = total; timeline.value = pos; }
+    timeLbl.textContent = `${secs(scrubbing ? +timeline.value : pos)} / ${secs(total)}`;
   }
   let lastView = "", lastViewAt = 0;
   function send2(m) { const s = JSON.stringify(m.all ? m : { ...m, x: Math.round(m.x / 50), y: Math.round(m.y / 50), hw: Math.round(m.hw / 50), hh: Math.round(m.hh / 50) }); const now = performance.now(); if (s !== lastView && now - lastViewAt > 60) { lastView = s; lastViewAt = now; send(m); } }
@@ -287,13 +312,16 @@ export async function watchPage(main, q) {
     } else pInsight.replaceChildren(h("div", { class: "small muted" }, info.roles[follow] === "agent" && info.policy ? "Waiting for the next decision…" : "Follow a tank driven by a trained policy to see its action probabilities and value estimate."));
     const board = []; for (let i = 0; i < frame.np; i++) board.push([p[i * NPL + P.score], i]);
     board.sort((a, b) => b[0] - a[0]);
-    pBoard.replaceChildren(...board.slice(0, 12).map(([sc, i], r) => h("div", { class: i === follow ? "on" : "", onclick: () => setFollow(i) }, h("span", { class: "muted" }, r + 1), h("span", {}, h("span", { style: { display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: roleColor(i), marginRight: "6px" } }), info.names[i]),
+    let versus = null;
+    if (info.versus) { const tot = { agent: 0, rival: 0 }; for (let i = 0; i < frame.np; i++) if (tot[info.roles[i]] !== undefined) tot[info.roles[i]] += p[i * NPL + P.total_gain];
+      versus = h("div", { class: "small", style: { marginBottom: "6px", cursor: "default", display: "block" } }, `Score earned so far: A ${fmtNum(tot.agent)} · B ${fmtNum(tot.rival)}`); }
+    pBoard.replaceChildren(...(versus ? [versus] : []), ...board.slice(0, 12).map(([sc, i], r) => h("div", { class: i === follow ? "on" : "", onclick: () => setFollow(i) }, h("span", { class: "muted" }, r + 1), h("span", {}, h("span", { style: { display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: roleColor(i), marginRight: "6px" } }), info.names[i]),
       h("span", { class: "muted" }, (meta.tanks[p[i * NPL + P.tank]] || {}).name || ""), h("span", {}, fmtNum(sc)))));
   }
   const panelTimer = setInterval(panels, 200);
 
   let raf = requestAnimationFrame(draw);
   syncForm();
-  if (q.mode || q.run) start().catch(e => hud.textContent = "Could not connect: " + e.message);
+  if (q.mode || q.run || q.file) start().catch(e => hud.textContent = "Could not connect: " + e.message);
   return () => { cancelAnimationFrame(raf); clearInterval(panelTimer); clearInterval(inputTimer); clearInterval(bridgeTimer); window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKey); if (ws) ws.close(); };
 }

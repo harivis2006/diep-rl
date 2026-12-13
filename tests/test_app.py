@@ -83,7 +83,52 @@ def test_runlog_and_store():
     print("ok run logging round-trips through the monitor's reader")
 
 
+def test_match_and_ratings():
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "python"))
+    import evaluate
+    from diepsim.match import run_match
+    res = run_match([None, None], np.array([[0, 1], [1, 0]]), evaluate.ARENA, seed=3, minutes=0.5)
+    assert len(res) == 2 and len(res[0]) == 4 and {r["who"] for r in res[0][2:]} == {"bot:hunter", "bot:farmer"}
+    labels = {0: "ckpt:200", 1: "ckpt:100"}
+    for arena in res:
+        for r in arena:
+            if not isinstance(r["who"], str):
+                r["who"] = labels[r["who"]]
+    s = evaluate.summarise([dict(step=200, minutes=0.5, arenas=res)])
+    assert s["checkpoints"][0]["step"] == 200 and "bot:hunter" in s["bots"]
+    b = ds.VecEnv(n_envs=1, seed=1, n_agents=2, n_bots=2).behaviour()
+    assert set(b) == {"agents", "bots"} and len(b["agents"]["stats"]) == 8
+    print("ok matches between policies and bots produce results and ratings")
+
+
+def test_replay_roundtrip_and_seek():
+    from app.game import read_replay, write_replay
+    cfg = dict(n_agents=2, n_bots=2, arena_size=3000.0, n_shapes=40, max_ticks=0)
+    env = ds.VecEnv(n_envs=1, seed=21, **cfg)
+    env.reset(21)
+    rng = np.random.default_rng(2)
+    log, hashes = [], []
+    for _ in range(120):
+        a = ds.random_actions(env.masks, rng)
+        log.append(a.copy())
+        env.step(a)
+        hashes.append(env.state_hash())
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, "g.rpl")
+        write_replay(path, 21, env.config, log)
+        seed, rc, acts = read_replay(path)
+        assert seed == 21 and rc.n_agents == 2 and len(acts) == 120 and np.array_equal(acts[7], log[7])
+    env.reset(21)          # rewinding = reset and replay the logged actions
+    for i in range(60):
+        env.step(log[i])
+    assert env.state_hash() == hashes[59]
+    print("ok recordings round-trip and rewinding reproduces the same state")
+
+
 if __name__ == "__main__":
+    test_match_and_ratings()
+    test_replay_roundtrip_and_seek()
     test_view_stepping_matches_step()
     test_rawobs_matches_c()
     test_manual_input()

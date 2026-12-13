@@ -76,6 +76,7 @@ def _load():
     lib.diep_barrel_info.argtypes = [I, I, P]
     lib.diep_turret_info.argtypes = [I, P]
     lib.diep_projectile_barrel_info.argtypes = [I, P]
+    lib.vec_get_behaviour.argtypes = [P, P]
     lib.diep_level_score.argtypes = [I]
     lib.diep_level_score.restype = Fl
     lib.diep_view_half_w.restype = Fl
@@ -112,11 +113,15 @@ PL_COLS = (["active", "is_agent", "bot_kind", "ent", "tank", "level", "score", "
            + [f"stat{i}" for i in range(8)] + [f"lim{i}" for i in range(8)]
            + ["move_speed", "reload_time", "fov", "scale", "mx", "my", "fire", "repel", "cam_x", "cam_y", "zoomed",
               "kills", "life_ticks", "shoot_pos0", "shoot_reload0", "drones", "max_drones", "spawn_tick",
-              "mvx", "mvy", "ep_return", "peak_score", "dmg_dealt", "dmg_taken",
-              # auto turrets (see tank_table()[id]["turrets"]): how many, the angle of the ring the
-              # Auto 3/5 turrets sit on, and the world angle each turret barrel points at
-              "n_turrets", "turret_rot"] + [f"turret_angle{i}" for i in range(5)])
+              "mvx", "mvy", "ep_return", "peak_score", "dmg_dealt", "dmg_taken", "total_gain", "kills_total",
+               "deaths_total", "near_ticks", "fire_ticks", "move_ticks", "gain_kills", "death_cause",
+               # auto turrets (see tank_table()[id]["turrets"]): how many, the angle of the ring the
+               # Auto 3/5 turrets sit on, and the world angle each turret barrel points at
+               "n_turrets", "turret_rot"] + [f"turret_angle{i}" for i in range(5)])
 MAX_TURRETS = 5
+BEH_SCALARS = ["lives", "dmg_dealt", "dmg_taken", "near_ticks", "fire_ticks", "move_ticks", "life_ticks",
+               "gain_shapes", "gain_kills"]
+DEATH_CAUSES = ["survived", "rammed by a tank", "shot by a tank", "killed by a shape"]
 # entity kinds; swarm drones, claimed (Necromancer) squares and minions behave like drones,
 # rockets and skimmers like bullets that carry barrels of their own (see projectile_barrels())
 KINDS = ["none", "tank", "bullet", "trap", "drone", "shape", "swarm", "necro_square", "minion", "rocket", "skimmer"]
@@ -228,6 +233,25 @@ class VecEnv:
         _lib.vec_get_log(self._ptr, out.ctypes.data)
         return {"agents": dict(zip(LOG_FIELDS, out[:7].tolist())),
                 "bots": dict(zip(LOG_FIELDS, out[7:].tolist()))}
+
+    def behaviour(self):
+        """What agents and scripted bots did over the lives finished since the last call.
+
+        Returns {'agents': {...}, 'bots': {...}} with raw totals: lives, damage, ticks with another
+        tank on screen / firing / moving, score from shapes and from kills, deaths by cause,
+        stat points by stat, and a tank-class histogram at the end of each life."""
+        n = _lib.diep_beh_size()
+        out = np.zeros(2 * n, dtype=np.float32)
+        _lib.vec_get_behaviour(self._ptr, out.ctypes.data)
+
+        def unpack(a):
+            d = dict(zip(BEH_SCALARS, a[:9].tolist()))
+            d["cause"] = dict(zip(DEATH_CAUSES, a[9:13].tolist()))
+            d["stats"] = a[13:21].tolist()
+            d["unspent"] = float(a[21])
+            d["tanks"] = a[22:].tolist()
+            return d
+        return {"agents": unpack(out[:n]), "bots": unpack(out[n:])}
 
     def record(self, path, seed):
         """Record env 0 from the next reset(seed) on; open the file with `viewer replay`."""

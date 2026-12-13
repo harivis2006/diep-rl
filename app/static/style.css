@@ -7,7 +7,7 @@
   --grid: #e6e6e1;
   /* game canvas */
   --g-bg: #1b1f27; --g-out: #12151b; --g-grid: #252b36; --g-text: #e8eaed; --g-barrel: #8d96a3; --g-line: #0d0f13;
-  --g-agent: #4da3ff; --g-bot: #ff9a4d; --g-human: #f2f2f2; --g-random: #b48cff;
+  --g-agent: #4da3ff; --g-bot: #ff9a4d; --g-human: #f2f2f2; --g-random: #b48cff; --g-rival: #2fd6c3;
   --g-square: #7bd66a; --g-triangle: #ffb454; --g-pentagon: #b48cff; --g-crasher: #ff6fa5;
 }
 @media (prefers-color-scheme: dark) {
@@ -91,6 +91,10 @@ code { font: 12px ui-monospace, Menlo, monospace; background: var(--surface-2); 
 .controls { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; display: flex; gap: 6px; background: rgba(0,0,0,.55); padding: 6px; border-radius: 10px; }
 .controls button { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.15); color: #eee; padding: 5px 10px; }
 .controls button.on { background: rgba(255,255,255,.28); }
+.controls { align-items: center; }
+.controls input[type=range] { width: 220px; padding: 0; accent-color: #9cc7ff; }
+.controls .time { color: #ddd; font-size: 12px; font-variant-numeric: tabular-nums; min-width: 84px; text-align: center; }
+textarea { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 10px; width: 100%; min-height: 220px; }
 .side { background: var(--surface); border-left: 1px solid var(--border); overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
 .side h3 { margin-bottom: 8px; }
 .side .form { margin: 0; grid-template-columns: 84px 1fr; gap: 8px; }

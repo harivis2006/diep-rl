@@ -21,8 +21,18 @@ const HINTS = {
   "entropy/total": "How random the policy still is. Should fall slowly, not collapse early.",
   "entropy/by_head": "Randomness of each action head separately.",
   "perf/steps_per_second": "Training throughput in agent decisions per second.",
+  "behaviour/time_with_enemy_on_screen": "Share of time alive with another tank in view. Low values mean the agent avoids others or sits in empty areas.",
+  "behaviour/time_firing": "Share of time holding fire.",
+  "behaviour/time_moving": "Share of time moving. Near zero means it sits still.",
+  "behaviour/damage_dealt_per_min": "Damage done to other tanks per minute alive.",
+  "behaviour/damage_taken_per_min": "Damage received per minute alive, from anything.",
+  "behaviour/score_share_from_kills": "Share of score that came from destroying tanks rather than shapes.",
+  "behaviour/how_lives_end": "What ended each life. 'Survived' means it was still alive when the arena reset.",
+  "build/stat_points_per_life": "Average stat points spent in each stat by the end of a life.",
+  "build/unspent_stat_points": "Stat points left unspent at the end of a life. Should fall toward zero.",
+  "build/tank_class_at_end_of_life": "Share of lives that ended as each tank class (classes above 2%).",
 };
-const GROUPS = { game: "Game results", ppo: "Learning health", entropy: "Exploration", perf: "Performance" };
+const GROUPS = { game: "Game results", behaviour: "What the agents do", build: "Builds they choose", ppo: "Learning health", entropy: "Exploration", perf: "Performance" };
 const title = k => { const s = k.split("/").pop().replace(/_/g, " "); return s[0].toUpperCase() + s.slice(1); };
 
 // rows -> { "group/chart": { series: [points] } }
@@ -51,9 +61,12 @@ export async function runsPage(main) {
   const selected = new Set();
   const cmpBtn = h("button", { disabled: true, onclick: () => location.hash = "#/compare?ids=" + [...selected].map(encodeURIComponent).join(",") }, "Compare selected");
   const meta = await api("/api/meta");
+  const settings = await api("/api/settings");
+  const autoBox = h("input", { type: "checkbox", onchange: e => post("/api/settings", { auto_eval: e.target.checked }) });
+  autoBox.checked = settings.auto_eval;
   main.append(
     h("div", { class: "row" }, h("div", {}, h("h1", {}, "Training runs"), h("div", { class: "muted" }, "Every run in the runs folder on this machine. Updates live.")),
-      h("div", { class: "spacer" }), cmpBtn, h("button", { class: "primary", onclick: () => newRunDialog(meta, refresh) }, "New run")),
+      h("div", { class: "spacer" }), h("label", { class: "row small muted", style: { gap: "6px" }, title: "Each new checkpoint is tested against earlier ones and the scripted bots, in the background" }, autoBox, "Evaluate new checkpoints automatically"), cmpBtn, h("button", { class: "primary", onclick: () => newRunDialog(meta, refresh) }, "New run")),
     h("div", { class: "card", style: { marginTop: "16px", padding: "4px 6px" } },
       h("table", {}, h("thead", {}, h("tr", {}, ...["", "Run", "Status", "Progress", "Speed", "Score/min: agent vs bot", "Time left", "Last update", ""].map(t => h("th", {}, t)))), body)));
   async function refresh() {
@@ -101,7 +114,7 @@ export async function runPage(main, id, q) {
   let detail = await api(`/api/runs/${encodeURIComponent(id)}`);
   let rows = [], tab = q.tab || "charts", smooth = 0.6, charts = new Map(), timer;
   const head = h("div"), tiles = h("div", { class: "tiles" }), content = h("div");
-  const tabs = h("div", { class: "tabs" }, ...[["charts", "Charts"], ["table", "Latest values"], ["checkpoints", "Checkpoints"], ["config", "Config"], ["log", "Output"], ["events", "Events"]]
+  const tabs = h("div", { class: "tabs" }, ...[["charts", "Charts"], ["progress", "Progress"], ["table", "Latest values"], ["checkpoints", "Checkpoints"], ["notes", "Notes"], ["config", "Config"], ["log", "Output"], ["events", "Events"]]
     .map(([k, t]) => h("button", { "data-tab": k, onclick: () => { tab = k; renderTab(); } }, t)));
   main.append(h("div", { class: "small" }, h("a", { href: "#/runs" }, "← All runs")), head, tiles, tabs, content);
 
@@ -109,7 +122,12 @@ export async function runPage(main, id, q) {
     const st = detail.status, run = detail.run || {};
     head.replaceChildren(h("div", { class: "row", style: { marginTop: "6px" } }, h("h1", {}, detail.name), badge(st.state), h("div", { class: "spacer" }),
       detail.checkpoints.length ? h("button", { class: "primary", onclick: () => location.hash = `#/watch?run=${encodeURIComponent(id)}&mode=policy` }, "Watch latest policy") : null,
-      ["running", "stalled"].includes(st.state) ? h("button", { class: "danger", onclick: async () => { if (confirm("Stop this run? It saves a final checkpoint first.")) { await post(`/api/runs/${encodeURIComponent(id)}/stop`); } } }, "Stop run") : null),
+      ["running", "stalled"].includes(st.state) ? h("button", { class: "danger", onclick: async () => { if (confirm("Stop this run? It saves a final checkpoint first.")) { await post(`/api/runs/${encodeURIComponent(id)}/stop`); } } }, "Stop run") : null,
+      st.state !== "running" && detail.checkpoints.length && !st.legacy ? h("button", { title: "Continue training from the latest checkpoint", onclick: async () => {
+        const t = prompt("Continue training until how many total steps?", String(Math.round((st.total_steps || st.steps) * 2))); if (!t) return;
+        const r = await post(`/api/runs/${encodeURIComponent(id)}/resume`, { total_steps: +t }); if (!r.resumed) alert("Could not resume this run."); } }, "Resume") : null,
+      st.state !== "running" ? h("button", { class: "danger", onclick: async () => { if (!confirm("Delete this run? It is moved to runs/.trash, so you can still restore it by hand.")) return;
+        const r = await post(`/api/runs/${encodeURIComponent(id)}/delete`); if (r.deleted) location.hash = "#/runs"; } }, "Delete") : null),
       h("div", { class: "muted small" }, [run.preset && `preset ${run.preset}`, run.host, run.device, run.git && `commit ${run.git}`, run.created && new Date(run.created * 1000).toLocaleString()].filter(Boolean).join(" · ")));
     const last = st.last || {}, f = st.total_steps ? st.steps / st.total_steps : 0;
     const tile = (k, v, s) => h("div", { class: "tile" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), h("div", { class: "s" }, s || ""));
@@ -178,10 +196,55 @@ export async function runPage(main, id, q) {
       h("tbody", {}, ...ev.map(e => h("tr", {}, h("td", { class: "muted" }, new Date(e.t * 1000).toLocaleTimeString()), h("td", {}, fmtSteps(e.step)), h("td", {}, e.kind), h("td", { style: { whiteSpace: "pre-wrap" } }, e.message))))))
       : h("div", { class: "empty" }, "No events recorded."));
   }
+  const pcharts = {};
+  async function renderProgress() {
+    const ev = await api(`/api/runs/${encodeURIComponent(id)}/eval`);
+    const cks = (ev.summary.checkpoints || []), bots = ev.summary.bots || {}, st = ev.status || {};
+    const sig = JSON.stringify([cks.length, st.state, st.current, ev.pending]);
+    if (content.dataset.kind === "progress" && content.dataset.sig === sig) return;
+    content.dataset.kind = "progress"; content.dataset.sig = sig;
+    const status = st.state === "running" ? `Evaluating checkpoint ${fmtSteps(st.current)} (${(st.done || 0) + 1} of ${st.total})…`
+      : st.state === "failed" ? `The last evaluation failed: ${st.error || "see eval/log.txt in the run folder"}`
+      : ev.pending ? `${ev.pending} checkpoint${ev.pending > 1 ? "s" : ""} waiting to be evaluated.` : cks.length ? "All checkpoints are evaluated." : "No checkpoints to evaluate yet.";
+    const head = h("div", { class: "row" }, h("div", { class: "muted" }, status), h("div", { class: "spacer" }),
+      h("button", { disabled: st.state === "running" || !ev.pending, onclick: async () => { await post(`/api/runs/${encodeURIComponent(id)}/eval`); content.dataset.sig = ""; renderProgress(); } }, "Evaluate now"),
+      h("button", { disabled: st.state === "running" || !cks.length, title: "Throw away the results and evaluate every checkpoint again", onclick: async () => { if (confirm("Re-evaluate every checkpoint from scratch?")) { await post(`/api/runs/${encodeURIComponent(id)}/eval?redo=true`); content.dataset.sig = ""; renderProgress(); } } }, "Re-evaluate all"));
+    const explain = h("div", { class: "small muted", style: { margin: "8px 0 14px" } }, "Each checkpoint plays fixed-seed arenas against earlier checkpoints, a scripted hunter and a scripted farmer. Tanks are ranked by score earned, and the rankings are turned into a rating (OpenSkill). A rating only means something relative to the others on the chart.");
+    if (!cks.length) { content.replaceChildren(head, explain, h("div", { class: "empty" }, "No evaluation results yet.")); return; }
+    const x = cks.map(c => c.step), flat = v => [[x[0], v], [x[x.length - 1], v]];
+    const mk = (key, title, hint, series) => { const c = new LineChart({ title, hint }); c.set(series, 0); return c.el; };
+    const grid = h("div", { class: "charts" },
+      mk("r", "Strength rating", "Higher is stronger. Flat lines are the scripted bots' ratings, for reference.", [
+        { name: "checkpoint", color: SERIES[0], points: cks.map(c => [c.step, c.rating]) },
+        ...(bots["bot:hunter"] ? [{ name: "hunter bot", color: SERIES[1], points: flat(bots["bot:hunter"].rating) }] : []),
+        ...(bots["bot:farmer"] ? [{ name: "farmer bot", color: SERIES[2], points: flat(bots["bot:farmer"].rating) }] : [])]),
+      mk("s", "Score per minute in evaluation arenas", "Score earned by the checkpoint's tank and by the bots sharing its arenas.", [
+        { name: "checkpoint", color: SERIES[0], points: cks.map(c => [c.step, c.score_per_min]) },
+        { name: "hunter bot", color: SERIES[1], points: cks.map(c => [c.step, (c.bots_score_per_min || {})["bot:hunter"]]) },
+        { name: "farmer bot", color: SERIES[2], points: cks.map(c => [c.step, (c.bots_score_per_min || {})["bot:farmer"]]) }]),
+      mk("b", "Arenas where it out-scored both bots", "Share of evaluation arenas in which the checkpoint earned more than the hunter and the farmer.", [{ name: "share", color: SERIES[0], points: cks.map(c => [c.step, c.beat_bots]) }]),
+      mk("k", "Kills and deaths per arena", "Tanks destroyed and lives lost by the checkpoint's tank in a 3-minute arena.", [
+        { name: "kills", color: SERIES[0], points: cks.map(c => [c.step, c.kills]) }, { name: "deaths", color: SERIES[1], points: cks.map(c => [c.step, c.deaths]) }]));
+    const table = h("div", { class: "card", style: { padding: "4px 6px", marginTop: "14px" } }, h("table", {}, h("thead", {}, h("tr", {}, ...["Checkpoint", "Rating", "Score/min", "Out-scored both bots", "Average place", "Kills / deaths", ""].map(t => h("th", {}, t)))),
+      h("tbody", {}, ...[...cks].reverse().map(c => h("tr", {}, h("td", {}, fmtSteps(c.step) + " steps"), h("td", {}, `${c.rating.toFixed(1)} ± ${c.sigma.toFixed(1)}`), h("td", {}, fmtNum(c.score_per_min)),
+        h("td", {}, Math.round(c.beat_bots * 100) + "%"), h("td", {}, c.placement.toFixed(1)), h("td", {}, `${fmtNum(c.kills)} / ${fmtNum(c.deaths)}`),
+        h("td", { class: "num" }, c.replay ? h("button", { onclick: () => location.hash = `#/watch?mode=replay&file=${encodeURIComponent(c.replay)}` }, "Watch its evaluation game") : null))))));
+    content.replaceChildren(head, explain, grid, table);
+  }
+  let notesDirty = false;
+  function renderNotes() {
+    if (content.dataset.kind === "notes") return;
+    content.dataset.kind = "notes";
+    const saved = h("span", { class: "small muted" });
+    const ta = h("textarea", { placeholder: "What was this run for? What did you change? What did you learn?", oninput: () => { notesDirty = true; saved.textContent = "not saved"; } });
+    ta.value = detail.notes || "";
+    content.replaceChildren(ta, h("div", { class: "row", style: { marginTop: "8px" } }, h("button", { class: "primary", onclick: async () => { await api(`/api/runs/${encodeURIComponent(id)}/notes`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: ta.value }) }); notesDirty = false; saved.textContent = "saved"; } }, "Save notes"), saved));
+  }
   function renderTab() {
     tabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
     if (tab !== "charts") charts.clear();
-    ({ charts: renderCharts, table: renderTable, checkpoints: renderCheckpoints, config: renderConfig, log: renderLog, events: renderEvents })[tab]();
+    if (tab !== "progress" && tab !== "notes") content.dataset.kind = "";
+    ({ charts: renderCharts, progress: renderProgress, table: renderTable, checkpoints: renderCheckpoints, notes: renderNotes, config: renderConfig, log: renderLog, events: renderEvents })[tab]();
   }
   async function poll() {
     const m = await api(`/api/runs/${encodeURIComponent(id)}/metrics?since=${rows.length}`);
@@ -191,6 +254,7 @@ export async function runPage(main, id, q) {
     if (tab === "charts" && (m.rows.length || !charts.size)) renderCharts();
     else if (tab === "table" && m.rows.length) renderTable();
     else if (tab === "log") renderLog();
+    else if (tab === "progress") renderProgress();
     else if (tab === "checkpoints" && content.querySelectorAll("tbody tr").length !== detail.checkpoints.length) renderCheckpoints();
   }
   renderHead(); await poll(); renderTab();
