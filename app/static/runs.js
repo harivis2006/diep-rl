@@ -40,6 +40,7 @@ for (const g of ["arena_farm", "arena_duel", "arena_small_ffa", "arena_full_ffa"
   HINTS[g + "/kills_per_life"] = "Tanks destroyed per life in this kind of arena.";
 }
 Object.assign(HINTS, {
+  "perf/time_share": "Where the trainer's time goes. The largest share is the bottleneck: the simulator runs on CPU cores, the rest mostly on the GPU.",
   "curriculum/phase_number": "Which phase training is in: 1 control, 2 combat, 3 free-for-all, 4 learned builds.",
   "curriculum/share_of_learning_tanks": "How the learning tanks are split between kinds of arena. Every phase keeps some of each earlier kind.",
   "curriculum/gate_progress": "Progress toward this phase's exit condition. Each line must reach 1.0 and stay there before the phase advances.",

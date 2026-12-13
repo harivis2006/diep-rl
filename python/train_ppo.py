@@ -205,6 +205,8 @@ def main():
     phase_start = steps
     t_log, s_log = t0, steps
     seen_tanks = set()
+    spent = {"simulator": 0.0, "choosing actions": 0.0, "past selves": 0.0, "weight updates": 0.0}
+    m_time = {}
     agg = {"agents": [], "bots": []}
     actions = cur.new_actions(env.n_rows)
     try:
@@ -216,14 +218,21 @@ def main():
             policy.eval()
             obs_np, mask_np = env.obs, env.masks
             for t in range(T):
+                tm0 = time.perf_counter()
                 obs = torch.from_numpy(obs_np).to(dev)[L]      # copy everything, pick the learner rows on the device
                 masks = torch.from_numpy(mask_np).to(dev)[L]
                 with torch.no_grad(), amp:
                     a, logp, _, v = act(net, obs, masks)
                 buf["obs"][t], buf["mask"][t], buf["act"][t], buf["logp"][t], buf["val"][t] = obs, masks, a, logp, v
                 actions[env.learner_rows] = a.cpu().numpy()
+                tm1 = time.perf_counter()
                 pool.act(obs_np, mask_np, env.past_rows, env.past_arena, actions)
+                tm2 = time.perf_counter()
                 obs_np, r, term, trunc, mask_np = env.step(actions)
+                tm3 = time.perf_counter()
+                spent["choosing actions"] += tm1 - tm0
+                spent["past selves"] += tm2 - tm1
+                spent["simulator"] += tm3 - tm2
                 r = r[env.learner_rows]
                 done = np.logical_or(term, trunc)[env.learner_rows]
                 ret_acc = ret_acc * args.gamma + r
@@ -249,6 +258,7 @@ def main():
                 ret = adv + val_b
 
             policy.train()
+            tm_u = time.perf_counter()
             B = T * N
             fo, fm, fa = buf["obs"].reshape(B, -1), buf["mask"].reshape(B, -1), buf["act"].reshape(B, -1)
             flp, fadv, fret, fval = buf["logp"].reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
@@ -276,6 +286,9 @@ def main():
                         kls.append(float(((ratio - 1) - lr_).mean()))
                         clipfracs.append(float(((ratio - 1).abs() > args.clip).float().mean()))
 
+            if dev.type == "cuda":
+                torch.cuda.synchronize()
+            spent["weight updates"] += time.perf_counter() - tm_u
             by_group, beh = env.logs()
             for who in agg:
                 agg[who].append([r for g in by_group.values() for r in g[who]])
@@ -288,6 +301,11 @@ def main():
                 def spm(who):
                     return cur.score_per_min([r for rows in agg[who] for r in rows])
                 now = time.time()
+                wall = max(now - t_log, 1e-9)
+                for k, v in spent.items():      # where the wall-clock time went since the last log point
+                    m_time[f"perf/time_share.{k}"] = v / wall
+                    spent[k] = 0.0
+                m_time["perf/time_share.everything else"] = max(0.0, 1 - sum(m_time.values()))
                 sps = (steps - s_log) / max(now - t_log, 1e-9)
                 t_log, s_log = now, steps
                 var_y = float(fret.var())
@@ -322,6 +340,8 @@ def main():
                     "curriculum/phase_number": cur.PHASE_ORDER.index(phase) + 1,
                     "curriculum/past_selves_in_pool": len(pool.candidates()),
                 }
+                m.update(m_time)
+                m_time = {}
                 for g, share in cur.group_shares(phase).items():
                     m[f"curriculum/share_of_learning_tanks.{cur.GROUP_TITLES[g]}"] = share
                 for k, v in gate_vals.items():
