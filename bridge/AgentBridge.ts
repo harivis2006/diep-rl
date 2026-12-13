@@ -25,6 +25,11 @@ import AbstractShape from "./Entity/Shape/AbstractShape";
 import Bullet from "./Entity/Tank/Projectile/Bullet";
 import Trap from "./Entity/Tank/Projectile/Trap";
 import Drone from "./Entity/Tank/Projectile/Drone";
+import { Swarm } from "./Entity/Tank/Projectile/Swarm";
+import NecromancerSquare from "./Entity/Tank/Projectile/NecromancerSquare";
+import Minion from "./Entity/Tank/Projectile/Minion";
+import Rocket from "./Entity/Tank/Projectile/Rocket";
+import Skimmer from "./Entity/Tank/Projectile/Skimmer";
 import { CameraEntity } from "./Native/Camera";
 import { Inputs } from "./Entity/AI";
 import { Entity } from "./Native/Entity";
@@ -86,6 +91,11 @@ export function attach(game: GameServer) {
     function kindOf(e: any): number {
         if (TankBody.isTank(e)) return 1;
         if (AbstractShape.isShape(e)) return 5;
+        if (e instanceof Swarm) return 6;
+        if (e instanceof NecromancerSquare) return 7;
+        if (e instanceof Minion) return 8;
+        if (e instanceof Rocket) return 9;
+        if (e instanceof Skimmer) return 10;
         if (e instanceof Trap) return 3;
         if (e instanceof Drone) return 4;
         if (e instanceof Bullet) return 2;

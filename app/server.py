@@ -53,7 +53,7 @@ def _presets():
 
 @app.get("/api/meta")
 def meta():
-    return dict(tanks=ds.tank_table(), level_scores=ds.level_scores(), stat_names=ds.STAT_NAMES,
+    return dict(tanks=ds.tank_table(), projectile_barrels=ds.projectile_barrels(), level_scores=ds.level_scores(), stat_names=ds.STAT_NAMES,
                 kinds=ds.KINDS, shapes=ds.SHAPES, pl_cols=ds.PL_COLS, head_names=ds.HEAD_NAMES,
                 action_dims=ds.ACTION_DIMS, obs_size=ds.OBS_SIZE, view_presets=VIEW_PRESETS,
                 train_presets=_presets(), view_half=[ds.VIEW_HALF_W, ds.VIEW_HALF_H], aim_dists=[150, 400, 800, 1500], max_players=ds.MAX_PLAYERS)

@@ -2,7 +2,7 @@
 import { $, h, api, fmtNum, fmtSteps, cssVar } from "./util.js";
 
 const HDR = 12;
-const KIND = { TANK: 1, BULLET: 2, TRAP: 3, DRONE: 4, SHAPE: 5 };
+const KIND = { TANK: 1, BULLET: 2, TRAP: 3, DRONE: 4, SHAPE: 5, SWARM: 6, NECRO: 7, MINION: 8, ROCKET: 9, SKIMMER: 10 };
 const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16];
 
 export async function watchPage(main, q) {
@@ -49,11 +49,12 @@ export async function watchPage(main, q) {
   const fArena = sel([["small", "Small (4,000 wide)"], ["duel", "Duel (2 tanks)"], ["medium", "Medium (8,000 wide)"], ["full", "Full FFA (22,300 wide)"]], q.arena || "small");
   const fBots = sel([["mixed", "Mixed"], ["farmer", "Farmers"], ["hunter", "Hunters"], ["random", "Random"], ["idle", "Idle"]]);
   const fSeed = h("input", { placeholder: "random", value: q.seed || "" });
+  const fLevel = h("input", { type: "number", min: 1, max: 45, placeholder: "game rule (1)", value: q.level || "", title: "Level agents and you spawn at. 45 lets every tank class appear quickly." });
   const replayLabel = f => { const m = f.match(/^runs\/(.+)\/eval\/replays\/step_0*(\d+)\.rpl$/); return m ? `${m[1]}: evaluation at ${fmtSteps(+m[2])} steps` : f.replace(/^replays\//, "").replace(/\.rpl$/, ""); };
   const fReplay = sel(replays.length ? replays.map(r => [r.file, replayLabel(r.file)]) : [["", "no recordings found"]], q.file || undefined);
   const fGreedy = h("input", { type: "checkbox", style: { width: "auto" }, onchange: e => send({ type: "greedy", value: e.target.checked }) });
   const fObs = h("input", { type: "checkbox", style: { width: "auto" }, checked: true, onchange: e => { showObs = e.target.checked; } });
-  const rows = { run: [h("div", {}, "Policy"), fRun], ck: [h("div", {}, "Checkpoint"), fCk], rival: [h("div", { title: "A second policy to play against the first: half the agents use each" }, "Versus"), fRival], rivalCk: [h("div", {}, "Its checkpoint"), fRivalCk], arena: [h("div", {}, "Arena"), fArena], bots: [h("div", {}, "Bots"), fBots], seed: [h("div", {}, "Seed"), fSeed], replay: [h("div", {}, "Recording"), fReplay] };
+  const rows = { run: [h("div", {}, "Policy"), fRun], ck: [h("div", {}, "Checkpoint"), fCk], rival: [h("div", { title: "A second policy to play against the first: half the agents use each" }, "Versus"), fRival], rivalCk: [h("div", {}, "Its checkpoint"), fRivalCk], arena: [h("div", {}, "Arena"), fArena], bots: [h("div", {}, "Bots"), fBots], seed: [h("div", {}, "Seed"), fSeed], level: [h("div", {}, "Start level"), fLevel], replay: [h("div", {}, "Recording"), fReplay] };
   const setup = h("div", { class: "form" }, h("div", {}, "Mode"), fMode, ...Object.values(rows).flat());
   const startBtn = h("button", { class: "primary", onclick: start }, "Start");
   const pPlayer = h("div"), pInsight = h("div"), pBoard = h("div", { class: "lb" }), pBridge = h("div");
@@ -78,7 +79,7 @@ export async function watchPage(main, q) {
     const m = fMode.value, show = (k, on) => rows[k].forEach(e => e.style.display = on ? "" : "none");
     show("run", m === "policy" || m === "play"); show("ck", (m === "policy" || m === "play") && fRun.value);
     show("rival", (m === "policy" || m === "play") && fRun.value); show("rivalCk", (m === "policy" || m === "play") && fRun.value && fRival.value);
-    show("arena", m !== "replay"); show("bots", m !== "replay"); show("seed", m !== "replay"); show("replay", m === "replay");
+    show("arena", m !== "replay"); show("bots", m !== "replay"); show("seed", m !== "replay"); show("level", m === "policy" || m === "play"); show("replay", m === "replay");
   }
   async function loadCks() {
     fCk.replaceChildren(h("option", { value: "policy.pt" }, "Latest"));
@@ -122,7 +123,7 @@ export async function watchPage(main, q) {
   }
   async function start() {
     if (!ws || ws.readyState !== 1) await connect();
-    const m = { type: "start", mode: fMode.value, arena: fArena.value, bot_kind: fBots.value, seed: fSeed.value ? +fSeed.value : null };
+    const m = { type: "start", mode: fMode.value, arena: fArena.value, bot_kind: fBots.value, seed: fSeed.value ? +fSeed.value : null, spawn_level: fLevel.value ? +fLevel.value : null };
     if (m.mode === "policy" || m.mode === "play") { m.run = fRun.value || null; m.checkpoint = fCk.value; if (fRival.value) { m.rival_run = fRival.value; m.rival_checkpoint = fRivalCk.value; } }
     if (m.mode === "replay") m.file = fReplay.value;
     speed = 1; paused = false; speedLbl.textContent = "1×"; bPause.textContent = "Pause";
@@ -212,7 +213,8 @@ export async function watchPage(main, q) {
     g.strokeStyle = "#3a4353"; g.lineWidth = 2; g.strokeRect(SX(-half), SY(-half), half * 2 * s, half * 2 * s);
     // entities: shapes, then projectiles, then tanks
     const lw = Math.max(1, 3.5 * s);
-    const order = [KIND.SHAPE, KIND.TRAP, KIND.DRONE, KIND.BULLET, KIND.TANK];
+    const order = [KIND.SHAPE, KIND.TRAP, KIND.NECRO, KIND.DRONE, KIND.SWARM, KIND.BULLET, KIND.ROCKET, KIND.SKIMMER, KIND.MINION, KIND.TANK];
+    const PB = meta.projectile_barrels || {};
     for (const kind of order) for (let i = 0; i < frame.n; i++) {
       const o = i * NC; if (e[o + cols.kind] !== kind) continue;
       const [wx, wy] = PX(o), x = SX(wx), y = SY(wy), r = Math.max(e[o + cols.size] * s, kind === KIND.TANK ? 4 : 0.8);
@@ -241,12 +243,21 @@ export async function watchPage(main, q) {
         g.fillStyle = col;
         if (td.sides === 4) poly(g, x, y, r * 1.1, 4, ang + Math.PI / 4); else if (td.sides === 16) poly(g, x, y, r * 1.06, 8, ang); else { g.beginPath(); g.arc(x, y, r, 0, 7); }
         g.fill(); g.stroke();
+        const nt = p[po + P.n_turrets], tu = td.turrets;
+        if (nt > 0 && tu) for (let i = 0; i < nt && i < 5; i++) {   // auto turrets
+          const pa = 2 * Math.PI * i / tu.count + p[po + P.turret_rot], tx = tu.ring ? x + Math.cos(pa) * tu.offset * r : x, ty = tu.ring ? y + Math.sin(pa) * tu.offset * r : y;
+          const ta = p[po + P["turret_angle" + i]], len = tu.barrel_size * sc * s, wd = tu.barrel_width * sc * s;
+          g.fillStyle = colors.barrel; g.save(); g.translate(tx, ty); g.rotate(ta); g.beginPath(); g.rect(0, -wd / 2, len, wd); g.fill(); g.stroke(); g.restore();
+          g.beginPath(); g.arc(tx, ty, tu.base_size * sc * s, 0, 7); g.fill(); g.stroke();
+        }
         if (pl === follow && !overview) { g.globalAlpha = 0.9; g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.setLineDash([4, 4]); g.beginPath(); g.arc(x, y, r + 7, 0, 7); g.stroke(); g.setLineDash([]); }
         if (df < 0) { g.globalAlpha = Math.max(a, 0.5); g.fillStyle = colors.text; g.textAlign = "center"; g.font = `600 ${Math.max(10, Math.min(15, 26 * s))}px -apple-system, sans-serif`;
           g.fillText(overview ? info.names[pl] : `${info.names[pl]} · ${td.name} ${p[po + P.level]}`, x, y - r - 9); }
       } else {
         g.globalAlpha = a; g.fillStyle = pl >= 0 ? roleColor(pl) : "#ccc";
-        if (kind === KIND.BULLET) { g.beginPath(); g.arc(x, y, r, 0, 7); } else if (kind === KIND.DRONE) poly(g, x, y, r * Math.SQRT2, 3, ang); else { g.beginPath(); for (let k = 0; k < 6; k++) { const aa = ang + k * Math.PI / 3, rr = k % 2 ? r * 0.55 : r * 1.25; k ? g.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr) : g.moveTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr); } g.closePath(); }
+        const pb = PB[kind === KIND.MINION ? "minion" : kind === KIND.ROCKET ? "rocket" : kind === KIND.SKIMMER ? "skimmer" : ""];
+        if (pb) { const col = g.fillStyle; g.fillStyle = colors.barrel; for (const b of pb) { const len = r * 1.9, wd = len * b.width / b.size; g.save(); g.translate(x, y); g.rotate(ang + b.angle); g.beginPath(); g.rect(0, -wd / 2, len, wd); g.fill(); g.stroke(); g.restore(); } g.fillStyle = col; }
+        if (kind === KIND.BULLET || pb) { g.beginPath(); g.arc(x, y, r, 0, 7); } else if (kind === KIND.DRONE || kind === KIND.SWARM) poly(g, x, y, r * Math.SQRT2, 3, ang); else if (kind === KIND.NECRO) poly(g, x, y, r * Math.SQRT2, 4, ang); else { g.beginPath(); for (let k = 0; k < 6; k++) { const aa = ang + k * Math.PI / 3, rr = k % 2 ? r * 0.55 : r * 1.25; k ? g.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr) : g.moveTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr); } g.closePath(); }
         g.fill(); g.stroke();
       }
       const hp = e[o + cols.health], mh = e[o + cols.max_health];
