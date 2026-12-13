@@ -117,6 +117,8 @@ def main():
     ap.add_argument("--amp", action="store_true", help="mixed precision on CUDA (faster; off by default)")
     ap.add_argument("--compile", action="store_true", help="torch.compile the network (faster on CUDA after a "
                                                            "warm-up of about a minute)")
+    ap.add_argument("--reward", default="", help="override reward settings, e.g. log_reward=0,w_score=0.01,w_death=1 "
+                                                 "(keys: log_reward, w_score, score_scale, w_death, w_death_base, w_kill)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
@@ -131,6 +133,11 @@ def main():
     ap.add_argument("--resume", default=None, help="run directory to continue (loads its policy.pt, step count, "
                                                    "phase and past selves; the optimizer starts fresh)")
     args = ap.parse_args()
+    for kv in filter(None, args.reward.split(",")):
+        k, v = kv.split("=")
+        if k not in cur.REWARD:
+            ap.error(f"unknown reward setting {k}")
+        cur.REWARD[k] = type(cur.REWARD[k])(float(v))
     start_step, phase = 0, args.preset
     if args.resume:
         args.out = args.resume
