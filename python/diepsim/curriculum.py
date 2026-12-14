@@ -20,7 +20,7 @@ import numpy as np
 import torch
 
 from . import ACTION_DIMS, MASK_SIZE, N_HEADS, OBS_SIZE, VecEnv, random_actions, step_many
-from .policy import Policy, act, masked_logits
+from .policy import act, masked_logits, policy_from_state_dict
 
 # Reward used everywhere, so value estimates carry over between arena types:
 # change in log(1 + score/100), a death that costs the log score lost plus 0.5,
@@ -240,8 +240,7 @@ class OpponentPool:
         self.rng = np.random.default_rng(seed)
 
     def _freeze(self, state_dict):
-        pol = Policy().to(self.device)
-        pol.load_state_dict({k: v.detach().clone() for k, v in state_dict.items()})
+        pol = policy_from_state_dict({k: v.detach().clone() for k, v in state_dict.items()}, self.device)
         pol.eval()
         for p in pol.parameters():
             p.requires_grad_(False)

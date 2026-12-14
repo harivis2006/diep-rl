@@ -25,7 +25,7 @@ import torch.nn as nn
 
 import diepsim as ds
 from diepsim import curriculum as cur
-from diepsim.policy import Policy, act, masked_logits  # noqa: F401 (re-exported)
+from diepsim.policy import SIZES, Policy, act, masked_logits, policy_from_state_dict  # noqa: F401 (re-exported)
 from diepsim.runlog import RunLogger
 
 # what the monitor's "New run" form offers: the phase to start in
@@ -157,6 +157,10 @@ def main():
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
+    ap.add_argument("--size", default="small", choices=list(SIZES), help="network size for a new run (a resumed "
+                                                                         "or --init-from run keeps its own)")
+    ap.add_argument("--init-from", default=None, help="start a new run from these weights (e.g. a distilled "
+                                                      "policy.pt) instead of a fresh network")
     ap.add_argument("--resume", default=None, help="run directory to continue (loads its policy.pt, step count, "
                                                    "phase and past selves; the optimizer starts fresh)")
     args = ap.parse_args()
@@ -183,14 +187,16 @@ def main():
     torch.set_num_threads(max(1, os.cpu_count() - args.threads))
     dev = torch.device(args.device)
     os.makedirs(args.out, exist_ok=True)
-    policy = Policy().to(dev)
-    if args.resume:
-        policy.load_state_dict(torch.load(os.path.join(args.resume, "policy.pt"), map_location=dev))
+    init = os.path.join(args.resume, "policy.pt") if args.resume else args.init_from
+    if init:
+        policy = policy_from_state_dict(torch.load(init, map_location=dev), dev)
+    else:
+        policy = Policy(**SIZES[args.size]).to(dev)
     opt = torch.optim.Adam(policy.parameters(), lr=args.lr, eps=1e-5)
     n_params = sum(p.numel() for p in policy.parameters())
     run = RunLogger(args.out, dict(vars(args), reward=cur.REWARD), args.total_steps, name=args.name,
                     start_step=start_step,
-                    extra=dict(preset=args.preset, n_params=n_params, agents=args.agents, device=str(dev),
+                    extra=dict(preset=args.preset, n_params=n_params, net=dict(policy.config), agents=args.agents, device=str(dev),
                                torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS,
                                curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
     pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev,

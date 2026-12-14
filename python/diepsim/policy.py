@@ -17,16 +17,32 @@ from . import ACTION_DIMS, K_PROJ, K_SHAPES, K_TANKS, OBS_SELF, PROJ_F, SHAPE_F,
 ORDERED = (2, 4, 4)
 
 
+# Network sizes by name. "small" is the original 267k-parameter network; "large" has about
+# 4x the parameters, for when the small one plateaus (docs/training-log.md).
+SIZES = {
+    "small": dict(hidden=256, ent=64, self_dim=128, layers=2),
+    "large": dict(hidden=512, ent=128, self_dim=256, layers=3),
+}
+
+
+def _n_ordered(ordered):
+    return ordered[0] * TANK_F + ordered[1] * PROJ_F + ordered[2] * SHAPE_F
+
+
 class Policy(nn.Module):
-    def __init__(self, hidden=256, ent=64, ordered=ORDERED):
+    def __init__(self, hidden=256, ent=64, ordered=ORDERED, self_dim=128, layers=2):
         super().__init__()
         self.ordered = tuple(ordered)
-        n_ord = self.ordered[0] * TANK_F + self.ordered[1] * PROJ_F + self.ordered[2] * SHAPE_F
-        self.self_enc = nn.Sequential(nn.Linear(OBS_SELF, 128), nn.ReLU(), nn.Linear(128, 128), nn.ReLU())
+        self.config = dict(hidden=hidden, ent=ent, ordered=self.ordered, self_dim=self_dim, layers=layers)
+        n_ord = _n_ordered(self.ordered)
+        self.self_enc = nn.Sequential(nn.Linear(OBS_SELF, self_dim), nn.ReLU(), nn.Linear(self_dim, self_dim), nn.ReLU())
         self.tank_enc = nn.Sequential(nn.Linear(TANK_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
         self.proj_enc = nn.Sequential(nn.Linear(PROJ_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
         self.shape_enc = nn.Sequential(nn.Linear(SHAPE_F, ent), nn.ReLU(), nn.Linear(ent, ent), nn.ReLU())
-        self.trunk = nn.Sequential(nn.Linear(128 + 6 * ent + n_ord, hidden), nn.ReLU(), nn.Linear(hidden, hidden), nn.ReLU())
+        trunk = [nn.Linear(self_dim + 6 * ent + n_ord, hidden), nn.ReLU()]
+        for _ in range(layers - 1):
+            trunk += [nn.Linear(hidden, hidden), nn.ReLU()]
+        self.trunk = nn.Sequential(*trunk)
         self.heads = nn.ModuleList([nn.Linear(hidden, d) for d in ACTION_DIMS])
         self.value = nn.Linear(hidden, 1)
         for h in self.heads:
@@ -82,15 +98,34 @@ def act(policy, obs, masks, actions=None):
     return actions, logp, ent, value
 
 
+def config_of(sd):
+    """The Policy() arguments that produce a network matching this state dict."""
+    self_dim = sd["self_enc.0.weight"].shape[0]
+    ent = sd["tank_enc.0.weight"].shape[0]
+    hidden = sd["trunk.0.weight"].shape[0]
+    layers = sum(1 for k in sd if k.startswith("trunk.") and k.endswith(".weight"))
+    n_ord = sd["trunk.0.weight"].shape[1] - self_dim - 6 * ent
+    if n_ord == _n_ordered(ORDERED):
+        ordered = ORDERED
+    elif n_ord == 0:                             # checkpoint from before the ordered nearest entities
+        ordered = (0, 0, 0)
+    else:
+        raise ValueError(f"cannot tell which nearest entities a checkpoint with {n_ord} ordered inputs uses")
+    return dict(hidden=hidden, ent=ent, ordered=ordered, self_dim=self_dim, layers=layers)
+
+
+def policy_from_state_dict(sd, device="cpu"):
+    """A network of the right size for this state dict, with its weights loaded."""
+    policy = Policy(**config_of(sd)).to(device)
+    policy.load_state_dict(sd)
+    return policy
+
+
 def load_policy(path, device="cpu"):
     """Load a checkpoint written by the trainer and return the network in eval mode."""
     sd = torch.load(path, map_location=device)
     if isinstance(sd, dict) and "state_dict" in sd:
         sd = sd["state_dict"]
-    n_in = sd["trunk.0.weight"].shape[1]
-    policy = Policy().to(device)
-    if n_in != policy.trunk[0].in_features:      # checkpoint from before the ordered nearest entities
-        policy = Policy(ordered=(0, 0, 0)).to(device)
-    policy.load_state_dict(sd)
+    policy = policy_from_state_dict(sd, device)
     policy.eval()
     return policy
