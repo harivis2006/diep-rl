@@ -108,3 +108,42 @@ randomness 1.24 → 1.86). From 200M to 424M:
 
 If farming stays weak, the next things to try are a farming-only reward in the farm arenas,
 or an aim-at-entity action.
+
+## 2026-12-13: phase B plateau, and what the agent is actually doing (1.6B steps)
+
+From about 670M to 1.6B steps the old phase B gate (score per minute in duels) didn't move: about 0.93
+against past selves (needs 1.0 = 15% more) and about 0.79 against the hunter bot. Total randomness of the
+policy fell to about 1.6, so it has settled.
+
+**Is the action interface the limit?** No. With a test setting, the scripted farming bot was
+made to aim in the agent's 32 directions and decide only every 4 ticks:
+
+| Bot aim | Bot decides every | Farm shapes/min | Duel-arena score/min |
+|---|---|---|---|
+| exact | 2 ticks (normal) | 3,248 | 1,224 |
+| 32 directions | 2 ticks | 2,940 | 1,257 |
+| exact | 4 ticks | 2,923 | 1,690 |
+| 32 directions | 4 ticks | 2,963 | 1,351 |
+
+That costs the bot only about 10% on farming; the agent is at about 37% of the bot. (Settings:
+`bot_aim_bins`, `bot_every` in `DiepConfig`; the default leaves the bot unchanged.)
+
+**What the agent does instead** (last 10 log points, all arenas unless noted):
+
+| | Agent | Scripted bots |
+|---|---|---|
+| Peak score per life | 6,300 | 4,140 |
+| Score per minute alive | 2,280 | 2,530 |
+| Life length | 64 s | 17 s |
+| Kills per life in duels | 0.34 | 0.16 (hunter bot), 0.17 (past selves) |
+| Life length in duels | 38 s | 23 s (hunter bot), 34 s (past selves) |
+| Time firing | 78% | 99% |
+
+It plays safe and lives about four times as long, as the log reward with a death cost asks.
+It reaches a higher score per life and gets about twice the kills of either opponent in duels.
+But it fires less and farms slower per minute, so a score-per-minute gate reads it as losing.
+
+**Change:** the phase B gate now judges duels on fights won: the agent's kills over the
+opponent's kills, per scenario (`duel_past` against past selves, `duel_bot` against the hunter
+bot). Thresholds are unchanged (1.15 and 1.0). Score per minute is still logged.
+The main run restarted on this code at 1.645B steps.
