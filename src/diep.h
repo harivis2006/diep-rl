@@ -106,6 +106,10 @@ typedef struct {
      * starts within +-spread of it (for fights between tanks of similar level). */
     float rand_level_frac;
     int rand_level_min, rand_level_max, rand_level_spread;
+    /* Scripted-bot handicaps for experiments: bot_aim_bins > 0 rounds the bot's aim to that
+     * many directions (the agent has N_AIM); bot_every > 0 runs the bot every that many ticks
+     * instead of every 2 (the agent decides every frameskip ticks). */
+    int bot_aim_bins, bot_every;
 } DiepConfig;
 
 static inline DiepConfig diep_default_config(void) {
@@ -2048,6 +2052,12 @@ static void bot_act(Env *e, int pi) {
         float lead = dist / bullet_speed_est(p);
         float ax = c->x + c->vx * lead * 0.6f, ay = c->y + c->vy * lead * 0.6f;
         p->mx = ax; p->my = ay;
+        if (e->cfg.bot_aim_bins > 0) {
+            float step = D_PI2 / e->cfg.bot_aim_bins;
+            float ang = roundf(atan2f(ay - t->y, ax - t->x) / step) * step;
+            float r = sqrtf((ax - t->x) * (ax - t->x) + (ay - t->y) * (ay - t->y));
+            p->mx = t->x + cosf(ang) * r; p->my = t->y + sinf(ang) * r;
+        }
         p->fire = 1;
         float want = c->kind == K_TANK ? 600.0f : 350.0f;
         float dir = dist > want ? 1.0f : -0.6f;
@@ -2341,7 +2351,8 @@ static void diep_step_begin(Env *e) {
 
 static void diep_step_tick(Env *e, int k) {
     int na = e->cfg.n_agents;
-    if (k % 2 == 0)
+    int every = e->cfg.bot_every > 0 ? e->cfg.bot_every : 2;
+    if (k % every == 0)
         for (int pi = na; pi < e->n_players; pi++) bot_act(e, pi);
     if (k > 0 && e->actions)
         for (int ai = 0; ai < na; ai++) refresh_aim(e, ai, e->actions + (size_t)ai * N_HEADS);

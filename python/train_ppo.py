@@ -53,7 +53,8 @@ class Gate:
 
     Works on the statistics of the last `window` log points:
       A-control  learner >= farmer bot on score from shapes per minute and on life length, in farming arenas
-      B-combat   in duels, learner out-scores past selves by 15% and out-scores the hunter bot
+      B-combat   in duels, learner wins 15% more fights than past selves and at least as many as
+                 the hunter bot (fights won = kills of the other tank, per scenario)
     Later phases are advanced by hand.
     """
 
@@ -64,10 +65,16 @@ class Gate:
     def reset(self):
         self.hist = []
         self.beh = []
+        self.scen = []
 
-    def update(self, phase, by_group, beh_by_group=None):
+    def update(self, phase, by_group, beh_by_group=None, by_scenario=None):
         self.hist.append(by_group)
         self.hist = self.hist[-self.window:]
+        self.scen = (getattr(self, "scen", []) + [by_scenario or {}])[-self.window:]
+        srows = lambda sc, who: [r for h in self.scen for r in h.get(sc, {}).get(who, [])]
+
+        def fights(sc, other):          # agent kills over the other side's kills, in one duel scenario
+            return _ratio(cur.total(srows(sc, "agents"), "kills"), cur.total(srows(sc, other), "kills"))
         self.beh = (getattr(self, "beh", []) + [beh_by_group or {}])[-self.window:]
 
         def shapes_per_min(g, who):     # score from shapes per minute alive
@@ -82,10 +89,9 @@ class Gate:
             vals["survival_vs_farmer_bot"] = _ratio(cur.weighted_mean(a, "life_ticks"), cur.weighted_mean(b, "life_ticks"))
             need = {"score_vs_farmer_bot": 1.0, "survival_vs_farmer_bot": 1.0}
         elif phase == "B-combat":
-            a, o, b = rows("duel", "agents"), rows("duel", "opponents"), rows("duel", "bots")
-            vals["score_vs_past_selves"] = _ratio(cur.score_per_min(a), cur.score_per_min(o))
-            vals["score_vs_hunter_bot"] = _ratio(cur.score_per_min(a), cur.score_per_min(b))
-            need = {"score_vs_past_selves": 1.15, "score_vs_hunter_bot": 1.0}
+            vals["fights_vs_past_selves"] = fights("duel_past", "opponents")
+            vals["fights_vs_hunter_bot"] = fights("duel_bot", "bots")
+            need = {"fights_vs_past_selves": 1.15, "fights_vs_hunter_bot": 1.0}
         else:
             return {}, False
         full = len(self.hist) >= self.window
@@ -318,7 +324,7 @@ def main():
             for who in agg:
                 agg[who].append([r for g in by_group.values() for r in g[who]])
                 agg[who] = agg[who][-20:]
-            gate_vals, gate_ok = gate.update(phase, by_group, env.beh_by_group)
+            gate_vals, gate_ok = gate.update(phase, by_group, env.beh_by_group, env.by_scenario)
             if it % args.log_every == 0:
                 def mean(key, who):
                     return cur.weighted_mean([r for rows in agg[who] for r in rows], key)

@@ -59,7 +59,7 @@ PHASES = {
     "B-combat": dict(
         about="Learn to fight. Half duels (against itself, past selves and a hunter bot), plus small free-for-alls.",
         mix={"duel_self": 0.25, "duel_past": 0.17, "duel_bot": 0.08, "small_ffa": 0.30, "farm": 0.20}, scripted_builds=1,
-        gate="out-scores past selves by 15% and the hunter bot in duels"),
+        gate="in duels, wins 15% more fights than past selves and at least as many as the hunter bot (kills over deaths dealt)"),
     "C-ffa": dict(
         about="Free-for-all at every size, with duels and farming kept in the mix.",
         mix={"small_ffa": 0.50, "ffa_16": 0.10, "ffa_32": 0.10, "ffa_48": 0.10,
@@ -165,12 +165,15 @@ class MultiEnv:
         by_group = {}
         beh = None
         self.beh_by_group = {}      # behaviour totals per arena group, from the same call
+        self.by_scenario = {}       # the same life statistics per scenario (duel_past, duel_bot, ...)
         for p in self.parts:
             lg = p["env"].log()
             g = by_group.setdefault(p["group"], {w: [] for w in ("agents", "opponents", "bots")})
+            sc = self.by_scenario.setdefault(p["name"], {w: [] for w in ("agents", "opponents", "bots")})
             for who in g:
                 if lg[who]["lives"] > 0:
                     g[who].append(lg[who])
+                    sc[who].append(lg[who])
             b = p["env"].behaviour()
             beh = b if beh is None else _add_beh(beh, b)
             self.beh_by_group[p["group"]] = b if p["group"] not in self.beh_by_group else _add_beh(self.beh_by_group[p["group"]], b)
@@ -204,6 +207,11 @@ def weighted_mean(rows, key):
     """Mean of a per-life statistic over several log() results, weighted by lives."""
     w = sum(r["lives"] for r in rows)
     return sum(r[key] * r["lives"] for r in rows) / w if w else float("nan")
+
+
+def total(rows, key):
+    """Sum of a per-life statistic over several log() results (e.g. total kills)."""
+    return sum(r[key] * r["lives"] for r in rows)
 
 
 def score_per_min(rows):
