@@ -16,6 +16,7 @@ Runs on CPU or Apple MPS; for long runs use a CUDA box.
 import argparse
 import json
 import os
+import signal
 import time
 
 import numpy as np
@@ -111,7 +112,15 @@ def read_control(run_dir):
         return {}
 
 
+def _stop(signum, frame):
+    raise KeyboardInterrupt
+
+
 def main():
+    # Save a final checkpoint on Ctrl-C or `kill`. A process started in the background by a
+    # non-interactive shell inherits SIGINT as ignored, so both handlers are set explicitly.
+    signal.signal(signal.SIGINT, _stop)
+    signal.signal(signal.SIGTERM, _stop)
     ap = argparse.ArgumentParser()
     ap.add_argument("--preset", default="A-control", choices=list(cur.PHASES), help="phase to start in")
     ap.add_argument("--total-steps", type=int, default=50_000_000)
