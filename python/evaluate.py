@@ -160,6 +160,8 @@ def main():
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--redo", action="store_true")
+    ap.add_argument("--every", type=int, default=0, help="only evaluate the first checkpoint in each block of this "
+                                                        "many steps (and the latest); 0 = every checkpoint")
     args = ap.parse_args()
     import torch
     torch.set_num_threads(args.threads)
@@ -172,6 +174,13 @@ def main():
     matches = read_matches(eval_dir)
     done = {m["step"] for m in matches}
     cks = list_checkpoints(run_dir)
+    if args.every > 0:
+        keep, seen = [], set()
+        for s, p in cks:
+            if s // args.every not in seen or (s, p) == cks[-1]:
+                seen.add(s // args.every)
+                keep.append((s, p))
+        cks = keep
     todo = [(s, p) for s, p in cks if s not in done]
     status = dict(state="running", pid=os.getpid(), total=len(todo), done=0, current=None, started=time.time(), error=None)
     _write(os.path.join(eval_dir, "status.json"), status)
