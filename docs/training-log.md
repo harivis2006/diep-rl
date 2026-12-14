@@ -202,3 +202,47 @@ Likely reasons for the plateau, in the order to try them:
 2. **Small network.** 267k parameters; similar projects use millions.
 3. **Weak self-play opponents.** The past-self pool only holds the last 320M steps plus the
    first checkpoint, all from the plateau.
+
+## 2026-12-14: cheap-fix branches (200M steps each from 2.14B)
+
+Three branches from the phase D checkpoint at 2.14B steps, 200M steps each, all at a flat
+learning rate of 1e-4:
+
+- **A**: unchanged (control).
+- **B**: exploration bonus raised from 0.001 to 0.005.
+- **C**: as B, plus a hall of fame in the opponent pool (one checkpoint per 100M steps kept
+  for the whole run, 6 active opponents).
+
+Randomness at the end: A 0.45, B 0.61, C 0.63 (per-head totals). KL stayed near 0.01 in all three.
+
+`compare.py`, each branch against the frozen 2.12B checkpoint, 64 arenas × 10 min:
+
+| Candidate | FFA score ratio | First in FFA | Duel fights-won ratio |
+|---|---|---|---|
+| baseline vs itself | 0.96 | 23% | 0.93 |
+| A unchanged | 0.98 | 28% | 2.32 |
+| B more exploration | 1.09 | 45% | 0.84 |
+| C exploration + hall of fame | 1.03 | 34% | 0.74 |
+
+The baseline-against-itself row shows how noisy 64 arenas are. B looks better in FFA and A
+looks much better in duels; neither is clear. Re-ran with 256 arenas:
+
+| Candidate | FFA score ratio | First in FFA | Duel fights-won ratio |
+|---|---|---|---|
+| baseline vs itself | 0.96 | 30% | 0.86 |
+| A unchanged | 1.08 | 44% | 1.21 |
+| B more exploration | 1.12 | 51% | 0.91 |
+| C exploration + hall of fame | 1.04 | 35% | 0.83 |
+
+Then B head to head against A (A as the baseline, 256 arenas): FFA ratio 1.02, first in 38%
+(29% for A against itself), duel fights-won ratio 0.71 (1.07 for A against itself).
+
+Conclusions:
+
+- **All three branches beat the 2.12B baseline.** Control branch A improved too, so most of
+  the gain comes from the lower, flat learning rate (1e-4), not from the extra exploration.
+- **More exploration (B)** gives a small FFA edge at most and loses duels to A.
+- **The hall of fame (C)** is the weakest of the three; older opponents seem to waste
+  training time.
+- **A wins.** It continues at lr 1e-4 to 2.94B, then every 100M checkpoint is re-rated
+  (48 arenas × 10 min) to check whether the rating is rising again.
