@@ -28,7 +28,7 @@ def ffa_test(cand, base, arenas, minutes, seed, threads, flags):
     for row in assignment:
         rng.shuffle(row)
     res = run_match([cand, base], assignment, dict(FFA, **flags), seed, minutes, threads=threads)
-    mine, theirs, first, kills, deaths = [], [], 0, 0, 0
+    mine, theirs, first, kills, deaths, base_deaths = [], [], 0, 0, 0, []
     for arena in res:
         c = [r for r in arena if r["who"] == 0][0]
         b = [r["gain"] for r in arena if r["who"] == 1]
@@ -37,9 +37,11 @@ def ffa_test(cand, base, arenas, minutes, seed, threads, flags):
         first += c["gain"] >= max(r["gain"] for r in arena)
         kills += c["kills"]
         deaths += c["deaths"]
+        base_deaths.append(np.mean([r["deaths"] for r in arena if r["who"] == 1]))
     return dict(ffa_score=float(np.mean(mine)), ffa_base_score=float(np.mean(theirs)),
                 ffa_score_ratio=float(np.mean(mine) / max(np.mean(theirs), 1e-9)),
-                ffa_first=first / arenas, ffa_kills=kills / arenas, ffa_deaths=deaths / arenas)
+                ffa_first=first / arenas, ffa_kills=kills / arenas, ffa_deaths=deaths / arenas,
+                ffa_base_deaths=float(np.mean(base_deaths)))
 
 
 def duel_test(cand, base, arenas, minutes, seed, threads, flags):
@@ -80,7 +82,8 @@ def main():
         r.update(duel_test(pol, base, args.arenas, args.minutes, args.seed, args.threads, flags))
         rows.append(r)
         print(f"{name:22s} FFA score {r['ffa_score']:8.0f} vs baseline {r['ffa_base_score']:8.0f} "
-              f"(x{r['ffa_score_ratio']:.2f}), first in {r['ffa_first'] * 100:3.0f}% | "
+              f"(x{r['ffa_score_ratio']:.2f}), first in {r['ffa_first'] * 100:3.0f}%, "
+              f"deaths {r['ffa_deaths']:.2f} vs {r['ffa_base_deaths']:.2f} | "
               f"duel fights won x{r['duel_fights_ratio']:.2f} ({r['duel_kills']:.2f} vs {r['duel_base_kills']:.2f} kills/arena)",
               flush=True)
     if args.out:
