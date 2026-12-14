@@ -163,3 +163,42 @@ killed; from now on, check with `pgrep` that a stop really happened before resum
 Phase C (free-for-all at every size) started at about 1.66B and runs at about 122k steps/s.
 Its exit is decided by hand, once evaluation ratings stop rising and the truce measure stays
 near zero. Checkpoints are being rated every 100M steps (`evaluate.py --every 100000000`).
+
+## 2026-12-14: ratings plateau since about 700M; moved to phase D at 2.05B
+
+The quick ratings (16 arenas × 3 min) were too noisy to read. Re-rated every 100M checkpoint
+with 48 arenas × 10 min (`--arenas 48 --minutes 10`; about 45 s per checkpoint):
+
+| Steps | Rating | Score/min | Beat both bots |
+|---|---|---|---|
+| 0 | 10.6 | 744 | 6% |
+| 100M | 43.9 | 4,849 | 33% |
+| 200M | 52.1 | 6,253 | 52% |
+| 300M | 43.9 | 4,738 | 40% |
+| 400M | 46.6 | 5,457 | 48% |
+| 500M | 47.4 | 5,925 | 60% |
+| 600M | 49.1 | 5,815 | 65% |
+| 700M | 52.5 | 6,749 | 77% |
+| 800M | 53.5 | 5,760 | 77% |
+| 900M | 51.3 | 5,087 | 73% |
+| 1.0B | 51.5 | 5,716 | 73% |
+| 1.1B | 50.7 | 6,398 | 79% |
+| 1.2B | 53.3 | 5,229 | 77% |
+| 1.3B | 47.5 | 5,662 | 77% |
+| 1.4B | 43.7 | 4,967 | 73% |
+| 1.5B | 43.2 | 5,431 | 71% |
+| 1.6B | 52.5 | 6,176 | 79% |
+| 1.7B (phase C) | 43.2 | 5,762 | 69% |
+| 1.8B (phase C) | 47.1 | 5,861 | 81% |
+
+The agent improves until about 700M, then stays flat (rating 43–53, beating both bots in
+70–80% of arenas) through phase B and the start of phase C. Phase C's exit rule is "ratings
+stop rising", so the run moved to phase D (learned builds) by hand at 2.05B.
+
+Likely reasons for the plateau, in the order to try them:
+
+1. **Exploration has collapsed.** Total randomness is about 1.0, from 8 at the start; the agent
+   has stopped trying new things.
+2. **Small network.** 267k parameters; similar projects use millions.
+3. **Weak self-play opponents.** The past-self pool only holds the last 320M steps plus the
+   first checkpoint, all from the plateau.
