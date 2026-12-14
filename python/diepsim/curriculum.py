@@ -224,12 +224,16 @@ class OpponentPool:
     """Frozen past versions of the policy.
 
     Holds the most recent `size` checkpoints plus the first one (an anchor that never drops
-    out, so forgetting how to beat an early version costs reward). `active` is the handful
-    currently placed in arenas; `resample` picks a new handful.
+    out, so forgetting how to beat an early version costs reward). With fame_every > 0 it also
+    keeps a "hall of fame": the first checkpoint in every block of fame_every steps, never
+    dropped, so the pool spans the whole run instead of only its recent past. `active` is the
+    handful currently placed in arenas; `resample` picks a new handful.
     """
 
-    def __init__(self, size=16, n_active=4, seed=0, device="cpu"):
+    def __init__(self, size=16, n_active=4, seed=0, device="cpu", fame_every=0):
         self.size, self.n_active, self.device = size, n_active, torch.device(device)
+        self.fame_every = fame_every
+        self.fame = {}             # step block -> (step, Policy)
         self.members = []          # (step, Policy), oldest first
         self.anchor = None
         self.active = []           # (step, Policy)
@@ -247,6 +251,8 @@ class OpponentPool:
         entry = (int(step), self._freeze(state_dict))
         if self.anchor is None:
             self.anchor = entry
+        if self.fame_every > 0 and int(step) // self.fame_every not in self.fame:
+            self.fame[int(step) // self.fame_every] = entry
         self.members.append(entry)
         if len(self.members) > self.size:
             self.members.pop(0)
@@ -258,6 +264,15 @@ class OpponentPool:
         files = sorted(f for f in os.listdir(ckpt_dir) if f.startswith("step_") and f.endswith(".pt")) \
             if os.path.isdir(ckpt_dir) else []
         keep = files[:1] + [f for f in files[-self.size:] if f not in files[:1]]
+        if self.fame_every > 0:     # first checkpoint of every block, then the recent ones
+            first, seen = [], set()
+            for f in files:
+                b = int(f[5:-3]) // self.fame_every
+                if b not in seen:
+                    seen.add(b)
+                    first.append(f)
+            keep = first + [f for f in keep if f not in first]
+            keep.sort(key=lambda f: int(f[5:-3]))
         for f in keep:
             self.add(int(f[5:-3]), torch.load(os.path.join(ckpt_dir, f), map_location="cpu"))
 
@@ -265,7 +280,10 @@ class OpponentPool:
         out = list(self.members)
         if self.anchor is not None and all(s != self.anchor[0] for s, _ in out):
             out.insert(0, self.anchor)
-        return out
+        for e in self.fame.values():
+            if all(s != e[0] for s, _ in out):
+                out.append(e)
+        return sorted(out, key=lambda e: e[0])
 
     def resample(self):
         c = self.candidates()

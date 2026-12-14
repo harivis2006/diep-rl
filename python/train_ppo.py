@@ -143,6 +143,8 @@ def main():
                                                                       "joins the pool of past selves")
     ap.add_argument("--pool-size", type=int, default=16, help="past selves kept (plus the first checkpoint)")
     ap.add_argument("--pool-active", type=int, default=4, help="past selves in play at any one time")
+    ap.add_argument("--pool-fame-every", type=int, default=0, help="also keep the first checkpoint of every block of "
+                                                                   "this many steps in the pool for good (0 = off)")
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
@@ -182,7 +184,8 @@ def main():
                     extra=dict(preset=args.preset, n_params=n_params, agents=args.agents, device=str(dev),
                                torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS,
                                curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
-    pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev)
+    pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev,
+                            fame_every=args.pool_fame_every)
     amp = torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.amp and dev.type == "cuda")
     net = torch.compile(policy) if args.compile else policy     # same weights; `policy` is what gets saved
     if dev.type == "cuda":
