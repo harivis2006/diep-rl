@@ -147,3 +147,19 @@ But it fires less and farms slower per minute, so a score-per-minute gate reads 
 opponent's kills, per scenario (`duel_past` against past selves, `duel_bot` against the hunter
 bot). Thresholds are unchanged (1.15 and 1.0). Score per minute is still logged.
 The main run restarted on this code at 1.645B steps.
+
+## 2026-12-14: phase B passed, now in phase C (1.66B steps)
+
+With the fights-won gate, phase B passed straight away. Over the gate window the agent beat
+past selves about 3:1 (2.7× the 1.15 needed) and the hunter bot about 3.6:1. The past-self pool
+includes the first checkpoint (20M) as an anchor, which inflates the first ratio somewhat. The
+phase C ratings are the better measure.
+
+**Incident:** the stop signal sent before the gate change didn't stop the old trainer, so for
+a few minutes two trainers wrote to the same run folder. Speed fell to about 93k/s, and a few
+interleaved lines ended up in metrics.jsonl and checkpoints near 1.65B. The old process was
+killed; from now on, check with `pgrep` that a stop really happened before resuming.
+
+Phase C (free-for-all at every size) started at about 1.66B and runs at about 122k steps/s.
+Its exit is decided by hand, once evaluation ratings stop rising and the truce measure stays
+near zero. Checkpoints are being rated every 100M steps (`evaluate.py --every 100000000`).
