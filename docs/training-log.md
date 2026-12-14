@@ -270,3 +270,36 @@ All 100M checkpoints of branch A (which holds the main run's history) re-rated t
 table.) The big jump is at the start of phase D: learned builds, not the learning rate. After
 it, the rating is flat at 75–81 for 800M steps, and every checkpoint beats both scripted bots
 in every arena. The cheap fixes are used up; the next step is a bigger network.
+
+## 2026-12-14/15: large network (1.3M parameters), distilled from branch A, 1B steps
+
+`distill.py` copied branch A (2.94B, small network) into the large network: 60M steps, the
+student picking up to 75% of the actions. KL to the teacher fell from 3.9 to 1.3 (still
+falling). Against the teacher, 128 arenas: FFA score ratio 1.01, first in 33% (teacher against
+itself: 1.00 / 34%), but duel kills 0.23 vs 1.47 per arena.
+
+Then PPO from the copy (`--init-from`), phase D, lr 1e-4 flat, 1B steps at about 106k
+steps/s (the small network runs at about 118k). Against the teacher, 256 arenas:
+
+| Candidate | FFA score ratio | First in FFA | Duel fights-won ratio |
+|---|---|---|---|
+| teacher vs itself | 1.00 | 32% | 0.68 |
+| large, 1B steps | 0.91 | 17% | 2.86 |
+
+Ratings of the large run's checkpoints (48 arenas × 10 min, rated among themselves):
+
+| Steps | Rating | Score/min |
+|---|---|---|
+| 0 (distilled copy) | 50.8 | 8,802 |
+| 100M | 50.3 | 6,870 |
+| 200M | 45.6 | 6,327 |
+| 400M | 34.6 | 5,797 |
+| 600M | 48.3 | 6,413 |
+| 800M | 39.0 | 5,824 |
+| 1.0B | 39.1 | 5,829 |
+
+The large network became a much better duellist (nearly 3× the teacher's fight wins) but a
+worse FFA scorer: its score per minute fell steadily from the distilled copy's. Phase D is
+already 80% FFA arenas, so the arena mix does not explain it. Training against its own past
+selves seems to reward fighting over farming, and the bigger network is better at learning
+that.
