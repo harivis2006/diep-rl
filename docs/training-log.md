@@ -246,3 +246,27 @@ Conclusions:
   training time.
 - **A wins.** It continues at lr 1e-4 to 2.94B, then every 100M checkpoint is re-rated
   (48 arenas × 10 min) to check whether the rating is rising again.
+
+## 2026-12-14: branch A continued to 2.94B; ratings flat since phase D started
+
+All 100M checkpoints of branch A (which holds the main run's history) re-rated together,
+48 arenas × 10 min:
+
+| Steps | Rating | Score/min | Beat both bots |
+|---|---|---|---|
+| 700M | 56.1 | 4,586 | 65% |
+| 1.0B | 52.4 | 3,716 | 77% |
+| 1.5B | 48.2 | 3,741 | 79% |
+| 2.0B | 53.4 | 4,338 | 90% |
+| 2.1B (phase D, learned builds) | 81.2 | 7,757 | 100% |
+| 2.2B | 78.6 | 6,826 | 100% |
+| 2.3B (branch point area) | 79.2 | 6,778 | 100% |
+| 2.5B | 74.9 | 7,097 | 100% |
+| 2.7B | 79.1 | 7,244 | 100% |
+| 2.9B | 79.7 | 7,199 | 100% |
+| 2.94B | 77.7 | 7,226 | 100% |
+
+(Ratings are relative to the field rated together, so they are not comparable with the earlier
+table.) The big jump is at the start of phase D: learned builds, not the learning rate. After
+it, the rating is flat at 75–81 for 800M steps, and every checkpoint beats both scripted bots
+in every arena. The cheap fixes are used up; the next step is a bigger network.
