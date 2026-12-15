@@ -303,3 +303,23 @@ worse FFA scorer: its score per minute fell steadily from the distilled copy's. 
 already 80% FFA arenas, so the arena mix does not explain it. Training against its own past
 selves seems to reward fighting over farming, and the bigger network is better at learning
 that.
+
+## 2026-12-15: goal set to FFA score and survival; reward branches on the large network
+
+The user chose leaderboard score and long survival in FFA as the goal (not winning fights).
+Three 200M-step branches from the distilled large network (`runs/large-distilled.pt`),
+lr 1e-4 flat, compared with the small teacher (branch A, 2.94B) over 256 arenas × 10 min.
+Deaths are per tank per 10-minute FFA match.
+
+| Candidate | FFA score ratio | First in FFA | Deaths (vs baseline) | Duel fights-won ratio |
+|---|---|---|---|---|
+| teacher vs itself | 0.98 | 30% | 0.44 vs 0.38 | 0.45 |
+| copy before training | 1.00 | 35% | 0.40 vs 0.38 | 1.05 |
+| R1 control (w_kill 0.25) | 0.99 | 30% | 0.61 vs 0.33 | 0.78 |
+| **R2 no kill reward** | **1.07** | **54%** | 0.41 vs 0.34 | 0.17 |
+| R3 no kill reward, death ×2 | 0.97 | 26% | **0.29** vs 0.34 | 0.25 |
+
+- **The kill reward is what pulled the agent toward fighting.** R1 dies 50% more often than
+  the others; dropping the kill reward (R2) gives the best FFA score by a clear margin.
+- **A stronger death penalty (R3)** gives the fewest deaths but a lower score: too cautious.
+- **R2 continues** to 1B steps (`runs/reward-R2`); then compared again and rated.
