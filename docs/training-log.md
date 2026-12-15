@@ -323,3 +323,23 @@ Deaths are per tank per 10-minute FFA match.
   the others; dropping the kill reward (R2) gives the best FFA score by a clear margin.
 - **A stronger death penalty (R3)** gives the fewest deaths but a lower score: too cautious.
 - **R2 continues** to 1B steps (`runs/reward-R2`); then compared again and rated.
+
+## 2026-12-15: R2 continued to 1B steps
+
+Same compare (256 arenas × 10 min vs branch A, the small teacher):
+
+| Candidate | FFA score ratio | First in FFA | Deaths (vs baseline) | Duel fights-won ratio |
+|---|---|---|---|---|
+| teacher vs itself | 1.00 | 36% | 0.38 vs 0.35 | 0.77 |
+| R2 200M | 1.08 | 56% | 0.41 vs 0.33 | 0.24 |
+| **R2 1B** | **1.07** | **51%** | **0.27** vs 0.36 | 0.03 |
+
+- **Score gain held but did not grow** from 200M to 1B (×1.07–1.08).
+- **Survival improved**: deaths fell by a third (0.41 → 0.27 per match), now below the teacher.
+- **It no longer fights**: duel kills near zero. It survives by avoiding tanks, not beating them.
+- Checkpoint ratings every 100M wander between 48 and 58 with no trend; score/min 6.7k–7.5k.
+
+R2 1B (`runs/reward-R2/policy.pt`) is the current best for the FFA-score goal.
+More steps with this reward have stopped paying off; the next gain needs a change
+(e.g. a survival-time reward term, or evaluating against stronger, aggressive opponents,
+since a non-fighter may be exploitable by human players who hunt it).
