@@ -29,6 +29,7 @@ VIEW_PRESETS = {
     "small":  dict(arena_size=4000.0, n_shapes=70, n_agents=4, n_bots=4),
     "medium": dict(arena_size=8000.0, n_shapes=220, n_agents=8, n_bots=8),
     "duel":   dict(arena_size=2500.0, n_shapes=20, n_agents=2, n_bots=0),
+    "duel_bot": dict(arena_size=2500.0, n_shapes=20, n_agents=1, n_bots=1),
     "full":   dict(arena_size=22300.0, n_shapes=1000, n_agents=24, n_bots=24),
 }
 

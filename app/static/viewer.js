@@ -46,7 +46,7 @@ export async function watchPage(main, q) {
   const fCk = sel([["policy.pt", "Latest"]]);
   const fRival = sel([["", "none"], ...withCk.map(r => [r.id, r.name])], q.rival || "");
   const fRivalCk = sel([["policy.pt", "Latest"]]);
-  const fArena = sel([["small", "Small (4,000 wide)"], ["duel", "Duel (2 tanks)"], ["medium", "Medium (8,000 wide)"], ["full", "Full FFA (22,300 wide)"]], q.arena || "small");
+  const fArena = sel([["small", "Small (4,000 wide)"], ["duel", "Duel (2 tanks)"], ["duel_bot", "Duel vs one bot (pick type in Bots)"], ["medium", "Medium (8,000 wide)"], ["full", "Full FFA (22,300 wide)"]], q.arena || "small");
   const fBots = sel([["mixed", "Mixed"], ["farmer", "Farmers"], ["hunter", "Hunters"], ["random", "Random"], ["idle", "Idle"]]);
   const fSeed = h("input", { placeholder: "random", value: q.seed || "" });
   const fLevel = h("input", { type: "number", min: 1, max: 45, placeholder: "game rule (1)", value: q.level || "", title: "Level agents and you spawn at. 45 lets every tank class appear quickly." });
