@@ -81,7 +81,10 @@ def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every
 
 def summarise(res, k):
     sel = res["who"] == k
+    # per-arena means: tanks in one arena are not independent, so the standard error is over arenas
+    per_arena = np.array([res["avg"][i][sel[i]].mean() for i in range(len(sel)) if sel[i].any()])
     return dict(avg_score=float(res["avg"][sel].mean()), median_avg_score=float(np.median(res["avg"][sel])),
+                avg_score_se=float(per_arena.std(ddof=1) / np.sqrt(len(per_arena))), per_arena=per_arena.tolist(),
                 best_score=float(res["best"][sel].mean()), deaths=float(res["deaths"][sel].mean()),
                 kills=float(res["kills"][sel].mean()))
 
@@ -119,9 +122,14 @@ def main():
         f, h, hb = r["ffa"], r["hunted"], r["hunter"]
         r["ffa"]["avg_vs_A"] = f["avg_score"] / max(r["panel"]["A"]["avg_score"], 1e-9)
         rows.append(r)
-        print(f"{name:14s} FFA avg score {f['avg_score']:7.0f} (x{f['avg_vs_A']:.2f} of A, median {f['median_avg_score']:6.0f}) "
+        if rows[0] is not r:   # paired difference to the first candidate, arena by arena (same seeds and seating)
+            d = np.array(f["per_arena"]) - np.array(rows[0]["ffa"]["per_arena"])
+            f["diff_vs_first"], f["diff_vs_first_se"] = float(d.mean()), float(d.std(ddof=1) / np.sqrt(len(d)))
+        h["duellist_deaths"] = hb["deaths"]
+        pair = f" vs first {f['diff_vs_first']:+6.0f} ±{f['diff_vs_first_se']:.0f}" if "diff_vs_first" in f else ""
+        print(f"{name:14s} FFA avg score {f['avg_score']:7.0f} ±{f['avg_score_se']:.0f}{pair} (x{f['avg_vs_A']:.2f} of A, median {f['median_avg_score']:6.0f}) "
               f"best {f['best_score']:7.0f} deaths {f['deaths']:.2f} kills {f['kills']:.2f} | "
-              f"hunted: deaths {h['deaths']:.2f} kills {h['kills']:.2f} (duellist {hb['kills']:.2f}) "
+              f"hunted: dies {h['deaths']:.2f} kills duellist {hb['deaths']:.2f} "
               f"avg score {h['avg_score']:6.0f} | {time.time() - t0:.0f}s", flush=True)
         if args.out:
             with open(args.out, "w") as fo:
