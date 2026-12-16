@@ -375,3 +375,42 @@ FFA time-averaged score. The ranking of R1/R2/R3 may change under it (R3 died le
   "hunted" survival and some duelling back.
 Then: combine what helps, run longer, and if duelling stays gone, add a KL term to the duellist
 on duel arenas (kickstarting, Schmitt et al. 2018).
+
+## 2026-12-16: overnight results (eval_ffa.py, 10-min matches)
+
+All runs start from R2 1B, phase D, lr 1e-4 flat, time-limit bootstrapping. "vs R2" is the
+paired per-arena difference in time-averaged score (± one standard error, over arenas).
+Deaths are per tank per 10 minutes. "Hunted" is a duel against the `large` duellist:
+duellist deaths vs candidate deaths.
+
+**Existing policies under the new measure** (128 arenas): R2 1B is the best (×2.48 of A, 4.5
+deaths); R2 at 200M ×2.29, R3 ×2.19, `large` ×1.69, R1 ×1.41, A ×0.96. The old measure ranked
+`large` below A; on the leaderboard measure it is far above. More R2 training *did* help
+(200M → 1B: +22% time-averaged score), which the old measure missed. R2 loses duels about 1:5.
+
+**Round 1** (150M each, 128 arenas): control −2.1k ±1.1k vs R2 (fine-tuning with a fresh pool
+of R2 copies loses a little), holding reward +1.1k ±1.1k, γ 0.999 +0.0k ±1.0k (deaths 4.5 → 3.7),
+aggressive opponents +1.3k ±1.0k (deaths 3.5). All three beat the control by 2-3k. None
+restored duelling (aggressive opponents alone: still about 1:10 in the hunted test).
+
+**Round 2** (256 arenas):
+
+| Run | vs R2 | Deaths | Hunted (duellist deaths vs own) |
+|---|---|---|---|
+| R2 1B | — | 4.42 | 0.68 vs 4.04 |
+| H (w_hold 0.01) 150M | +1.7k ±0.8k | 3.78 | 0.45 vs 3.79 |
+| H 300M | +1.8k ±0.7k | 4.32 | 0.54 vs 3.30 |
+| H 375M | +1.3k ±0.9k | 4.71 | 0.56 vs 3.78 |
+| w_hold 0.02 | −0.4k ±0.7k | 4.47 | 0.57 vs 3.58 |
+| w_hold 0.005 | +0.4k ±0.8k | 4.68 | 0.59 vs 4.01 |
+| HGX: hold + γ 0.999 + aggressive opponents, 300M | **+2.6k ±0.7k** | **1.60** | 0.55 vs 3.33 |
+| HK: hold + kickstarting to `large` on duels (λ 0.1) | +1.1k ±0.7k | 2.41 | **2.98 vs 2.87** |
+
+- The holding reward helps (about +8%); 0.01 is the right strength (half and double both lose
+  the gain); it saturates by 150-300M steps.
+- The three levers add up: HGX cuts FFA deaths by 64% and has the best average score.
+- Kickstarting restores duelling (from 1:6 to even) and also halves FFA deaths. Rewarded
+  fighting (X) did not: the skill had to be taught back, not re-discovered, consistent with
+  forgetting on unvisited states.
+- Sampling temperature (H 300M): 0.7 +0.95k ±0.8k, 0.4 +0.5k, greedy +0.7k vs temperature 1.
+  Small and not significant.
