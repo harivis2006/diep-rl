@@ -34,7 +34,7 @@ PANEL = [("A", "runs/branch-A/policy.pt", 3), ("large", "runs/large/policy.pt", 
 FFA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
 
 
-def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every=25):
+def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every=25, temps=None):
     """Run every arena; returns per-tank arrays: who, avg score, best score, deaths, kills."""
     assignment = np.asarray(assignment)
     n_envs, n_agents = assignment.shape
@@ -52,12 +52,17 @@ def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every
         m = torch.from_numpy(env.masks).to(device)
         acts = torch.zeros((len(flat), len(env.actions[0])), dtype=torch.long, device=device)
         with torch.no_grad():
-            for pol, r in zip(policies, rows):
+            for k, (pol, r) in enumerate(zip(policies, rows)):
                 if len(r) == 0:
                     continue
                 ri = torch.from_numpy(r).to(device)
                 logits, _ = pol(o[ri])
                 logits = masked_logits([l.float() for l in logits], m[ri])
+                temp = temps[k] if temps else 1.0
+                if temp == 0:     # always the most likely action
+                    acts[ri] = torch.stack([l.argmax(-1) for l in logits], 1)
+                    continue
+                logits = [l / temp for l in logits]
                 a = torch.stack([torch.multinomial(torch.softmax(l, -1), 1, generator=gen).squeeze(1) for l in logits], 1)
                 acts[ri] = a
         np.copyto(env.actions, acts.cpu().numpy().astype(np.int32))
@@ -91,7 +96,8 @@ def summarise(res, k):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cand", action="append", required=True, help="name=path; repeatable")
+    ap.add_argument("--cand", action="append", required=True, help="name=path or name=path@temperature (0 = always "
+                                                                    "the most likely action); repeatable")
     ap.add_argument("--arenas", type=int, default=128)
     ap.add_argument("--minutes", type=float, default=10.0)
     ap.add_argument("--seed", type=int, default=4242)
@@ -112,11 +118,13 @@ def main():
     rows = []
     for spec in args.cand:
         name, path = spec.split("=", 1)
+        path, temp = (path.rsplit("@", 1)[0], float(path.rsplit("@", 1)[1])) if "@" in path else (path, 1.0)
         t0 = time.time()
         pol = load_policy(path, dev)
-        ffa = play([pol] + panel, ffa_assign, FFA, args.seed, args.minutes, args.threads, dev)
-        duel = play([pol, duellist], duel_assign, duel_cfg, args.seed + 1, args.minutes, args.threads, dev)
-        r = dict(name=name, path=path, ffa=summarise(ffa, 0),
+        ffa = play([pol] + panel, ffa_assign, FFA, args.seed, args.minutes, args.threads, dev,
+                   temps=[temp] + [1.0] * len(panel))
+        duel = play([pol, duellist], duel_assign, duel_cfg, args.seed + 1, args.minutes, args.threads, dev, temps=[temp, 1.0])
+        r = dict(name=name, path=path, temperature=temp, ffa=summarise(ffa, 0),
                  panel={pn: summarise(ffa, 1 + j) for j, (pn, _, _) in enumerate(PANEL)},
                  hunted=summarise(duel, 0), hunter=summarise(duel, 1))
         f, h, hb = r["ffa"], r["hunted"], r["hunter"]
