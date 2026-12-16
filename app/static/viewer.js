@@ -37,7 +37,57 @@ export async function watchPage(main, q) {
   const bSave = btn("Save", "Save this game as a recording", () => { const name = prompt("Name for this recording", "game"); if (name != null) send({ type: "save", name }); });
   const seekBox = h("span", { style: { display: "none", alignItems: "center", gap: "6px" } }, bRestart, timeline, timeLbl, bSave);
   const controls = h("div", { class: "controls" }, bPause, bStep, bSlow, speedLbl, bFast, seekBox, bPrev, bNext, bOver);
-  const stage = h("div", { class: "stage" }, canvas, hud, controls);
+  // ---- play-mode overlay laid out like the game client: score and level bars, stat upgrades, tank upgrades ----
+  const STAT_COLORS = ["#e6b17e", "#e07ac6", "#9a7ef0", "#6f9cf0", "#f0d46f", "#e86f6f", "#8be07a", "#7ee0d6"];
+  const phStats = meta.stat_names.map((n, i) => {
+    const fill = h("i", { style: { background: STAT_COLORS[i] } }), val = h("span", { class: "v" });
+    const plus = h("button", { title: `Upgrade ${n} (key ${i + 1})`, onclick: e => { e.stopPropagation(); send({ type: "upgrade_stat", stat: i }); canvas.focus(); } }, "+");
+    const row = h("div", { class: "ph-stat" }, h("div", { class: "bar" }, fill, h("span", { class: "lbl" }, n), h("span", { class: "key" }, `[${i + 1}]`)), val, plus);
+    return { row, fill, val, plus };
+  });
+  const phPoints = h("div", { class: "ph-points" });
+  const phStatBox = h("div", { class: "ph-stats" }, phPoints, ...phStats.map(x => x.row));
+  const phUps = h("div", { class: "ph-ups" });
+  const phScore = h("div", { class: "ph-bar score" }, h("i"), h("span"));
+  const phLevel = h("div", { class: "ph-bar level" }, h("i"), h("span"));
+  const phName = h("div", { class: "ph-name" });
+  const phBottom = h("div", { class: "ph-bottom" }, phName, phScore, phLevel);
+  const phDead = h("div", { class: "ph-dead" }, "You were destroyed — respawning…");
+  const playHud = h("div", { class: "playhud", style: { display: "none" } }, phUps, phStatBox, phBottom, phDead);
+  let phUpsKey = "";
+  function tankIcon(t, px) {
+    const c = h("canvas", { width: px * 2, height: px * 2, style: { width: px + "px", height: px + "px" } }), g = c.getContext("2d");
+    g.scale(2, 2); g.translate(px / 2, px / 2); const k = px / 260;
+    g.fillStyle = "#999"; g.strokeStyle = "#555"; g.lineWidth = 2;
+    for (const b of t.barrels || []) { g.save(); g.rotate(b.angle); g.translate(0, b.offset * k); g.fillRect(0, -b.width * k / 2, b.size * k, b.width * k); g.strokeRect(0, -b.width * k / 2, b.size * k, b.width * k); g.restore(); }
+    g.fillStyle = "#3fa9e0"; g.strokeStyle = "#2a7aa5"; g.beginPath(); g.arc(0, 0, t.base_size * k, 0, 7); g.fill(); g.stroke();
+    return c;
+  }
+  function playHudUpdate() {
+    const on = info && info.mode === "play" && info.human >= 0 && follow === info.human && frame;
+    playHud.style.display = on ? "" : "none"; controls.style.display = on ? "none" : ""; hud.style.display = on ? "none" : "";
+    if (!on) return;
+    playHud.style.zoom = Math.max(0.55, Math.min(1, canvas.clientWidth / 1150, canvas.clientHeight / 700));
+    const p = frame.p, fo = follow * NPL, td = meta.tanks[p[fo + P.tank]] || meta.tanks[0], alive = p[fo + P.ent] >= 0;
+    const lvl = p[fo + P.level], score = p[fo + P.score], pts = p[fo + P.stats_avail], ls = meta.level_scores;
+    phName.textContent = "you";
+    phScore.lastChild.textContent = `Score: ${Math.round(score).toLocaleString()}`;
+    let best = 0; for (let i = 0; i < frame.np; i++) best = Math.max(best, p[i * NPL + P.score]);
+    phScore.firstChild.style.width = (best > 0 ? Math.min(1, score / best) * 100 : 0) + "%";
+    const lo = ls[Math.min(lvl, ls.length - 1)], hi = ls[Math.min(lvl + 1, ls.length - 1)];
+    phLevel.firstChild.style.width = (hi > lo ? Math.min(1, Math.max(0, (score - lo) / (hi - lo))) : 1) * 100 + "%";
+    phLevel.lastChild.textContent = `Lvl ${lvl} ${td.name}`;
+    phPoints.textContent = pts > 0 ? `×${pts}` : ""; phStatBox.classList.toggle("has", pts > 0);
+    phStats.forEach((x, i) => { const v = p[fo + P["stat" + i]], lim = Math.max(p[fo + P["lim" + i]], 1);
+      x.fill.style.width = (v / lim * 100) + "%"; x.val.textContent = v; x.plus.disabled = !(pts > 0 && v < lim && alive); });
+    const ups = alive ? td.upgrades.map((u, idx) => ({ u, idx })).filter(x => meta.tanks[x.u] && meta.tanks[x.u].supported && meta.tanks[x.u].level_req <= lvl) : [];
+    const key = p[fo + P.tank] + ":" + ups.map(x => x.u).join(",");
+    if (key !== phUpsKey) { phUpsKey = key;
+      phUps.replaceChildren(...(ups.length ? [h("div", { class: "ph-title" }, "Upgrades")] : []), ...ups.map((x, j) => h("button", { class: "ph-tank", style: { background: STAT_COLORS[(j + 3) % 8] }, title: meta.tanks[x.u].name,
+        onclick: e => { e.stopPropagation(); send({ type: "upgrade_tank", idx: x.idx }); canvas.focus(); } }, tankIcon(meta.tanks[x.u], 56), h("span", {}, meta.tanks[x.u].name)))); }
+    phDead.style.display = alive ? "none" : "";
+  }
+  const stage = h("div", { class: "stage" }, canvas, hud, controls, playHud);
 
   const sel = (opts, value) => { const s = h("select", {}, ...opts.map(([v, t]) => h("option", { value: v }, t))); if (value != null) s.value = value; return s; };
   const fMode = sel([["policy", "Watch a trained policy"], ["play", "Play it yourself"], ["bots", "Scripted bots only"], ["replay", "Replay a recording"]], q.mode || (runs.some(r => r.n_checkpoints) ? "policy" : "bots"));
@@ -330,9 +380,10 @@ export async function watchPage(main, q) {
       h("span", { class: "muted" }, (meta.tanks[p[i * NPL + P.tank]] || {}).name || ""), h("span", {}, fmtNum(sc)))));
   }
   const panelTimer = setInterval(panels, 200);
+  const hudTimer = setInterval(playHudUpdate, 100);
 
   let raf = requestAnimationFrame(draw);
   syncForm();
   if (q.mode || q.run || q.file) start().catch(e => hud.textContent = "Could not connect: " + e.message);
-  return () => { cancelAnimationFrame(raf); clearInterval(panelTimer); clearInterval(inputTimer); clearInterval(bridgeTimer); window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKey); if (ws) ws.close(); };
+  return () => { cancelAnimationFrame(raf); clearInterval(panelTimer); clearInterval(hudTimer); clearInterval(inputTimer); clearInterval(bridgeTimer); window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onKey); if (ws) ws.close(); };
 }

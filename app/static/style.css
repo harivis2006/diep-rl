@@ -107,3 +107,32 @@ textarea { font: inherit; color: var(--text); background: var(--surface); border
 .pbar .b { height: 8px; background: var(--surface-2); border-radius: 2px; overflow: hidden; } .pbar .b i { display: block; height: 100%; background: var(--s1); }
 .keys { font-size: 12px; color: var(--text-2); line-height: 1.7; }
 kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: var(--surface-2); color: var(--text); }
+
+/* play-mode overlay, laid out like the game client */
+.playhud { position: absolute; inset: 0; pointer-events: none; font-family: Ubuntu, system-ui, sans-serif; color: #fff; font-weight: 700;
+  text-shadow: -1px -1px 0 #333, 1px -1px 0 #333, -1px 1px 0 #333, 1px 1px 0 #333; }
+.playhud button { pointer-events: auto; }
+.ph-bottom { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ph-name { font-size: 26px; margin-bottom: 2px; }
+.ph-bar { position: relative; height: 20px; box-sizing: content-box; border-radius: 10px; background: rgba(0,0,0,.6); border: 3px solid #333; overflow: hidden; text-align: center; }
+.ph-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+.ph-bar span { position: relative; font-size: 13px; line-height: 20px; }
+.ph-bar.score { width: 260px; } .ph-bar.score i { background: #6fe08a; }
+.ph-bar.level { width: 360px; height: 24px; } .ph-bar.level span { line-height: 24px; font-size: 14px; } .ph-bar.level i { background: #f0d46f; }
+.ph-stats { position: absolute; left: 14px; bottom: 14px; display: flex; flex-direction: column; gap: 3px; opacity: .55; transition: opacity .2s; }
+.ph-stats.has { opacity: 1; }
+.ph-points { font-size: 20px; align-self: flex-end; margin-right: 30px; height: 24px; }
+.ph-stat { display: flex; align-items: center; gap: 4px; }
+.ph-stat .bar { position: relative; width: 210px; height: 16px; box-sizing: content-box; border-radius: 9px; background: rgba(0,0,0,.6); border: 3px solid #333; overflow: hidden; }
+.ph-stat .bar i { position: absolute; left: 0; top: 0; bottom: 0; transition: width .15s; }
+.ph-stat .lbl { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; }
+.ph-stat .key { position: absolute; right: 8px; top: 0; font-size: 10px; line-height: 16px; opacity: .8; }
+.ph-stat .v { width: 14px; text-align: center; font-size: 12px; }
+.ph-stat button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 3px solid #333; background: #5bd06f; color: #fff; font-weight: 800; font-size: 14px; line-height: 14px; cursor: pointer; text-shadow: inherit; }
+.ph-stat button:disabled { visibility: hidden; }
+.ph-ups { position: absolute; left: 14px; top: 14px; display: grid; grid-template-columns: repeat(2, 92px); gap: 8px; }
+.ph-title { grid-column: 1 / -1; font-size: 18px; }
+.ph-tank { width: 92px; height: 92px; border: 4px solid #333; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; color: #fff; text-shadow: inherit; font-weight: 700; font-size: 12px; padding: 0; }
+.ph-tank canvas { position: static !important; width: 56px !important; height: 56px !important; }
+.ph-tank:hover { filter: brightness(1.12); }
+.ph-dead { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); font-size: 28px; }
