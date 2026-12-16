@@ -25,7 +25,7 @@ import torch.nn as nn
 
 import diepsim as ds
 from diepsim import curriculum as cur
-from diepsim.policy import SIZES, Policy, act, masked_logits, policy_from_state_dict  # noqa: F401 (re-exported)
+from diepsim.policy import SIZES, Policy, act, load_policy, masked_logits, policy_from_state_dict  # noqa: F401 (re-exported)
 from diepsim.runlog import RunLogger
 
 # what the monitor's "New run" form offers: the phase to start in
@@ -158,6 +158,10 @@ def main():
                                                     "past selves (same network size as the learner)")
     ap.add_argument("--bootstrap-trunc", type=int, default=0, help="1: when an arena resets on its time limit, "
                                                                  "bootstrap from the value instead of treating it as a death")
+    ap.add_argument("--kick-teacher", default=None, help="kickstarting: a policy whose action choices the learner is "
+                                                         "pulled towards (KL loss) in the arena groups of --kick-groups")
+    ap.add_argument("--kick-coef", type=float, default=0.1, help="weight of the kickstarting KL loss")
+    ap.add_argument("--kick-groups", default="duel", help="comma-separated arena groups the kickstarting loss applies to")
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
@@ -245,6 +249,17 @@ def main():
     print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
 
+    teacher = load_policy(args.kick_teacher, dev) if args.kick_teacher else None
+    kick_groups = set(args.kick_groups.split(","))
+
+    def kick_rows():
+        """Per learning tank: 1 if its arena group gets the kickstarting loss (in rollout-buffer order)."""
+        g = np.zeros(env.n_rows, dtype=bool)
+        for p in env.parts:
+            g[p["lo"]:p["hi"]] = p["group"] in kick_groups
+        return torch.from_numpy(np.tile(g[env.learner_rows], T)).to(dev)
+    fk = kick_rows() if teacher is not None else None
+
     def row_tensors():
         return (torch.from_numpy(env.learner_rows).to(dev), torch.from_numpy(env.past_rows).to(dev),
                 torch.from_numpy(env.past_arena).to(dev),
@@ -323,7 +338,7 @@ def main():
             fo, fm, fa = buf["obs"].reshape(B, -1), buf["mask"].reshape(B, -1), buf["act"].reshape(B, -1)
             flp, fadv, fret, fval = buf["logp"].reshape(B), adv.reshape(B), ret.reshape(B), val_b.reshape(B)
             mb = B // args.minibatches
-            kls, clipfracs, gnorms = [], [], []
+            kls, clipfracs, gnorms, kicks = [], [], [], []
             for _ in range(args.epochs):
                 perm = torch.randperm(B, device=dev)
                 for k in range(args.minibatches):
@@ -337,6 +352,19 @@ def main():
                     v_clip = fval[idx] + (v - fval[idx]).clamp(-args.clip, args.clip)
                     vl = 0.5 * torch.max((v - fret[idx]) ** 2, (v_clip - fret[idx]) ** 2).mean()
                     loss = pg + args.vf_coef * vl - args.ent_coef * ent.mean()
+                    if teacher is not None:
+                        sel = idx[fk[idx]]
+                        if len(sel):
+                            with torch.no_grad(), amp:
+                                tl, _ = teacher(fo[sel])
+                            with amp:
+                                sl, _ = net(fo[sel])
+                            tl = masked_logits([l.float() for l in tl], fm[sel])
+                            sl = masked_logits([l.float() for l in sl], fm[sel])
+                            kl = sum((torch.softmax(t_, -1) * (torch.log_softmax(t_, -1) - torch.log_softmax(s_, -1))).sum(-1)
+                                     for t_, s_ in zip(tl, sl)).mean()
+                            loss = loss + args.kick_coef * kl * len(sel) / len(idx)
+                            kicks.append(float(kl))
                     opt.zero_grad()
                     loss.backward()
                     gnorms.append(float(nn.utils.clip_grad_norm_(policy.parameters(), args.max_grad_norm)))
@@ -387,6 +415,7 @@ def main():
                     "game/kills_per_life.scripted bot": mean("kills", "bots"),
                     "game/return_per_life": mean("return", "agents"),
                     "ppo/approx_kl": float(np.mean(kls)),
+                    "ppo/kick_kl": float(np.mean(kicks)) if kicks else float("nan"),
                     "ppo/clip_fraction": float(np.mean(clipfracs)),
                     "ppo/explained_variance": ev,
                     "ppo/policy_loss": pg.item(),
@@ -477,6 +506,7 @@ def main():
                 env, N, buf = open_phase(want, why)
                 ret_acc = np.zeros(N)
                 L, PR, PA, act_all = row_tensors()
+                fk = kick_rows() if teacher is not None else None
                 phase_start = steps
                 agg = {"agents": [], "bots": []}
     except KeyboardInterrupt:
