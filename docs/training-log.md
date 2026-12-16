@@ -414,3 +414,41 @@ restored duelling (aggressive opponents alone: still about 1:10 in the hunted te
   forgetting on unvisited states.
 - Sampling temperature (H 300M): 0.7 +0.95k ±0.8k, 0.4 +0.5k, greedy +0.7k vs temperature 1.
   Small and not significant.
+
+**Round 3-4** (256 arenas, 10-min matches, vs R2 1B):
+
+| Run | vs R2 | Deaths | Hunted |
+|---|---|---|---|
+| H 300M then lr annealed to 0 over 100M | **+3.7k ±0.7k** | 3.07 | 0.64 vs 3.50 |
+| HX: hold + aggressive opponents (no γ change) | −0.6k ±0.7k | 4.43 | 0.71 vs 3.00 |
+| HGX annealed (100M) | +2.7k ±0.6k | **1.11** | 0.34 vs 2.74 |
+| HGXK: HGX + kickstarting λ 0.1, 300M | −0.3k ±0.6k | 1.73 | 2.30 vs 2.30 |
+| HGXK3: λ 0.3 | −1.8k ±0.6k | 2.12 | 3.55 vs 3.34 |
+
+- Annealing the learning rate to 0 is a large late gain (H: +1.8k → +3.7k).
+- The long horizon is what makes the holding reward cut deaths: hold + aggressive opponents
+  without it does nothing; with it (HGX), deaths fall 4×.
+- Kickstarting buys duelling at the cost of FFA score; the stronger the pull, the better the
+  duels and the lower the score.
+
+**Final check: 30-minute matches, a fresh seed (9001), 256 arenas.** The 10-minute match caps
+what a long life is worth (every tank starts at 0), and the candidates were chosen on seed
+4242, so this is the unbiased comparison.
+
+| Policy | Avg score | vs R2 1B | Best held | Deaths / 30 min | Hunted (duellist deaths vs own) |
+|---|---|---|---|---|---|
+| R2 1B | 46.2k | — | 122k | 12.0 | 1.7 vs 15.5 |
+| H annealed | 60.3k | +14.1k ±1.5k (+30%) | 148k | 9.1 | 1.5 vs 15.6 |
+| **HGX annealed** | **69.1k** | **+22.8k ±1.4k (+49%)** | 148k | **3.5** | 1.0 vs 12.4 |
+| HGXK annealed | 46.9k | +0.7k ±1.2k | 119k | 4.6 | 3.8 vs 12.7 |
+| HGXK3 annealed | 50.6k | +4.4k ±1.2k (+9%) | 126k | 4.3 | 7.3 vs 10.3 |
+
+**New best for the goal: `runs/r4-HGXanneal/policy.pt`** (R2 1B + 300M with w_hold 0.01,
+γ 0.999, the `large` duellist and R1 always in the opponent pool, then 100M with the learning
+rate annealed to 0). It dies 3.4× less than R2 and holds 49% more score on average over 30
+minutes. It still loses duels badly when hunted; HGXK3 is the most balanced alternative
+(fights back nearly evenly) at a much lower score.
+
+**Next:** close the gap between HGX (survival) and HGXK3 (fighting): kickstarting only on
+the "hunted" situations rather than all duel arenas, or a decaying λ; anneal γ further
+(0.9995) since longer horizons kept paying; and test against human play in the viewer.
