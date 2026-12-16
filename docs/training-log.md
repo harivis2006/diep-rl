@@ -343,3 +343,35 @@ R2 1B (`runs/reward-R2/policy.pt`) is the current best for the FFA-score goal.
 More steps with this reward have stopped paying off; the next gain needs a change
 (e.g. a survival-time reward term, or evaluating against stronger, aggressive opponents,
 since a non-fighter may be exploitable by human players who hunt it).
+
+## 2026-12-16: overnight plan (written before running anything)
+
+**What we measure.** compare.py counts score *earned* across lives, so dying often costs little
+in it. The goal is the leaderboard: the score a tank holds, and keeping it. New `eval_ffa.py`
+samples each tank's current score every 4 s over 10-minute matches and reports the time-averaged
+score, the best score held, deaths and kills, in a 10-tank FFA against a fixed panel (3 branch A,
+3 `large` duellists, 2 R2) and in a duel against the `large` duellist ("hunted"). Primary metric:
+FFA time-averaged score. The ranking of R1/R2/R3 may change under it (R3 died least).
+
+**Why R2 plateaued, in theory.**
+- Each life is its own episode (death is terminal) and γ = 0.995 at 6.25 decisions/s is a ~32 s
+  horizon, while lives last 2-4 minutes. Score more than ~30 s away barely counts, so dying
+  costs only the small explicit penalty (0.25 × log score lost + 0.25).
+- The log score is concave: at a high score, further gains are small in log terms, so a rich
+  tank has little to lose by dying. Yet that is exactly when the leaderboard cares most.
+- Scripted hunters are not a threat (they live 3-6 s against the agent), and the past-self pool
+  is all R2 copies that avoid fights, so the policy never meets real aggression. Avoiding fights
+  then costs nothing, and the duelling skill fades on states it stops visiting
+  (forgetting on unvisited states: Wołczyk et al. 2024).
+
+**Round 1 arms** (each 150M steps from R2 1B, phase D, lr 1e-4 flat, time-limit bootstrapping on):
+- C control: R2 settings unchanged.
+- G horizon: γ 0.999 (~160 s). Predicts fewer deaths; may still undervalue high scores (concavity).
+- H holding reward: + 0.01/s × log(1 + score/100) while alive (pays for *having* score, so a
+  death costs more the richer the tank). Directly the time-averaged leaderboard objective.
+  Predicts the largest gain in time-averaged score.
+- X aggressive opponents: the `large` duellist and R1 (trained with a kill reward) always among
+  the active past selves (a fixed "exploiter" set, after the AlphaStar league). Predicts better
+  "hunted" survival and some duelling back.
+Then: combine what helps, run longer, and if duelling stays gone, add a KL term to the duellist
+on duel arenas (kickstarting, Schmitt et al. 2018).
