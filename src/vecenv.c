@@ -191,7 +191,7 @@ void diep_obs_layout(int *out) {
 int vec_record(VecEnv *v, const char *path, uint64_t seed) {
     v->replay = fopen(path, "wb");
     if (!v->replay) return -1;
-    fwrite("DIEPRPL2", 1, 8, v->replay);
+    fwrite("DIEPRPL3", 1, 8, v->replay);
     fwrite(&seed, sizeof seed, 1, v->replay);
     fwrite(&v->envs[0].cfg, sizeof(DiepConfig), 1, v->replay);
     return 0;

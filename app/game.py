@@ -38,11 +38,13 @@ def read_replay(path):
     """Returns (seed, DiepConfig, actions[steps, n_agents, N_HEADS])."""
     with open(path, "rb") as f:
         data = f.read()
-    if data[:8] != b"DIEPRPL2":
+    if data[:8] not in (b"DIEPRPL2", b"DIEPRPL3"):
         raise ValueError("not a diepsim replay")
     seed = struct.unpack_from("<Q", data, 8)[0]
     size = ctypes.sizeof(ds.DiepConfig)
-    cfg = ds.DiepConfig.from_buffer_copy(data[16:16 + size])
+    if data[:8] == b"DIEPRPL2":     # before w_hold, the last config field
+        size -= ctypes.sizeof(ctypes.c_float)
+    cfg = ds.DiepConfig.from_buffer_copy(data[16:16 + size] + bytes(ctypes.sizeof(ds.DiepConfig) - size))
     acts = np.frombuffer(data, dtype=np.int32, offset=16 + size)
     na = max(cfg.n_agents, 1)
     steps = acts.size // (na * ds.N_HEADS)
@@ -52,7 +54,7 @@ def read_replay(path):
 def write_replay(path, seed, cfg, actions):
     """Write a recording in the same format the simulator's own recorder uses."""
     with open(path, "wb") as f:
-        f.write(b"DIEPRPL2")
+        f.write(b"DIEPRPL3")
         f.write(struct.pack("<Q", int(seed)))
         f.write(bytes(cfg))
         for a in actions:

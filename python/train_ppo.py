@@ -143,7 +143,7 @@ def main():
     ap.add_argument("--compile", action="store_true", help="torch.compile the network (faster on CUDA after a "
                                                            "warm-up of about a minute)")
     ap.add_argument("--reward", default="", help="override reward settings, e.g. log_reward=0,w_score=0.01,w_death=1 "
-                                                 "(keys: log_reward, w_score, score_scale, w_death, w_death_base, w_kill)")
+                                                 "(keys: log_reward, w_score, score_scale, w_death, w_death_base, w_kill, w_hold)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
@@ -154,6 +154,10 @@ def main():
     ap.add_argument("--pool-active", type=int, default=4, help="past selves in play at any one time")
     ap.add_argument("--pool-fame-every", type=int, default=0, help="also keep the first checkpoint of every block of "
                                                                    "this many steps in the pool for good (0 = off)")
+    ap.add_argument("--pool-fixed", default="", help="comma-separated policy files that are always among the active "
+                                                    "past selves (same network size as the learner)")
+    ap.add_argument("--bootstrap-trunc", type=int, default=0, help="1: when an arena resets on its time limit, "
+                                                                 "bootstrap from the value instead of treating it as a death")
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
@@ -200,7 +204,8 @@ def main():
                                torch=torch.__version__, obs_size=ds.OBS_SIZE, action_dims=ds.ACTION_DIMS,
                                curriculum=dict(phases=PRESETS, order=cur.PHASE_ORDER)))
     pool = cur.OpponentPool(args.pool_size, args.pool_active, args.seed, device=dev,
-                            fame_every=args.pool_fame_every)
+                            fame_every=args.pool_fame_every,
+                            fixed=[f for f in args.pool_fixed.split(",") if f])
     amp = torch.autocast("cuda", dtype=torch.bfloat16, enabled=args.amp and dev.type == "cuda")
     net = torch.compile(policy) if args.compile else policy     # same weights; `policy` is what gets saved
     if dev.type == "cuda":
@@ -287,7 +292,13 @@ def main():
                 ret_acc = ret_acc * args.gamma + r
                 ret_rms.update(ret_acc)
                 ret_acc[done] = 0
-                buf["rew"][t] = torch.from_numpy(r / ret_rms.std).to(dev)
+                r_t = torch.from_numpy(r / ret_rms.std).to(dev)
+                if args.bootstrap_trunc:
+                    # the arena reset on its time limit, not a death: the next observation belongs to a
+                    # new arena, so stand in this state's own value for the one that was cut off
+                    cut = torch.from_numpy(np.logical_and(trunc, np.logical_not(term))[env.learner_rows]).to(dev)
+                    r_t = torch.where(cut, r_t + args.gamma * buf["val"][t].float(), r_t)
+                buf["rew"][t] = r_t
                 buf["done"][t] = torch.from_numpy(done.astype(np.float32)).to(dev)
             steps += T * N
             obs = torch.from_numpy(obs_np).to(dev)[L]

@@ -152,8 +152,11 @@ int main(int argc, char **argv) {
         if (argc < 3) { fprintf(stderr, "usage: viewer replay <file>\n"); return 1; }
         rp = fopen(argv[2], "rb");
         char magic[8];
-        if (!rp || fread(magic, 1, 8, rp) != 8 || memcmp(magic, "DIEPRPL2", 8) ||
-            fread(&seed, sizeof seed, 1, rp) != 1 || fread(&cfg, sizeof cfg, 1, rp) != 1) {
+        int v2 = 0;  /* version 2 files predate w_hold, the last config field */
+        if (!rp || fread(magic, 1, 8, rp) != 8 ||
+            (memcmp(magic, "DIEPRPL3", 8) && !(v2 = !memcmp(magic, "DIEPRPL2", 8))) ||
+            fread(&seed, sizeof seed, 1, rp) != 1 ||
+            fread(&cfg, v2 ? sizeof cfg - sizeof cfg.w_hold : sizeof cfg, 1, rp) != 1) {
             fprintf(stderr, "bad replay file\n");
             return 1;
         }

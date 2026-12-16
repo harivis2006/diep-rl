@@ -48,6 +48,7 @@ class DiepConfig(ctypes.Structure):
         ("rand_level_spread", ctypes.c_int),
         ("bot_aim_bins", ctypes.c_int),
         ("bot_every", ctypes.c_int),
+        ("w_hold", ctypes.c_float),
     ]
 
 

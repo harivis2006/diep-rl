@@ -110,6 +110,10 @@ typedef struct {
      * many directions (the agent has N_AIM); bot_every > 0 runs the bot every that many ticks
      * instead of every 2 (the agent decides every frameskip ticks). */
     int bot_aim_bins, bot_every;
+    /* Holding reward: while alive, w_hold per second of game time times log(1 + score / score_scale)
+     * (log_reward) or times score (otherwise). Pays for having score, not only for gaining it, so a
+     * longer life at a high score is worth more; 0 = off. */
+    float w_hold;
 } DiepConfig;
 
 static inline DiepConfig diep_default_config(void) {
@@ -2364,6 +2368,8 @@ static void diep_step_tick(Env *e, int k) {
             float f = t->health / t->max_health;
             p->r_acc += e->cfg.w_health * (f - p->hp_frac_prev);
             p->hp_frac_prev = f;
+            if (e->cfg.w_hold != 0)
+                p->r_acc += e->cfg.w_hold / (float)TPS * (e->cfg.log_reward ? log_score(e, p->score) : p->score);
         }
     }
 }

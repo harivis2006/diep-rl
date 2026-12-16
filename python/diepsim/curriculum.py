@@ -25,7 +25,7 @@ from .policy import act, masked_logits, policy_from_state_dict
 # Reward used everywhere, so value estimates carry over between arena types:
 # change in log(1 + score/100), a death that costs the log score lost plus 0.5,
 # and a kill bonus of 0.25 that is never worth more than dying would cost.
-REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=0.25, w_death_base=0.25, w_kill=0.25)  # see docs/reward-tests.md
+REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=0.25, w_death_base=0.25, w_kill=0.25, w_hold=0.0)  # see docs/reward-tests.md
 
 # learners / past selves / scripted bots per arena, and the simulator settings.
 SCENARIOS = {
@@ -230,9 +230,12 @@ class OpponentPool:
     handful currently placed in arenas; `resample` picks a new handful.
     """
 
-    def __init__(self, size=16, n_active=4, seed=0, device="cpu", fame_every=0):
+    def __init__(self, size=16, n_active=4, seed=0, device="cpu", fame_every=0, fixed=()):
         self.size, self.n_active, self.device = size, n_active, torch.device(device)
         self.fame_every = fame_every
+        # Fixed opponents (e.g. an aggressive earlier policy): always active, never dropped. They
+        # must have the same network size as the learner (opponents are run batched).
+        self.fixed = [(-1 - k, self._freeze(torch.load(f, map_location="cpu"))) for k, f in enumerate(fixed)]
         self.fame = {}             # step block -> (step, Policy)
         self.members = []          # (step, Policy), oldest first
         self.anchor = None
@@ -287,10 +290,11 @@ class OpponentPool:
     def resample(self):
         c = self.candidates()
         if not c:
-            self.active = []
+            self.active = list(self.fixed)
             return
-        idx = self.rng.choice(len(c), size=self.n_active, replace=len(c) < self.n_active)
-        self.active = [c[i] for i in idx]
+        n = max(self.n_active - len(self.fixed), 0)
+        idx = self.rng.choice(len(c), size=n, replace=len(c) < n)
+        self.active = list(self.fixed) + [c[i] for i in idx]
 
     def act(self, obs, masks, past_rows, past_arena, out):
         """Fill out[past_rows] with actions from the active past selves (random if the pool is empty)."""
