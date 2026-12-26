@@ -668,3 +668,21 @@ So the early jump is not evidence that the critic was shocked. Whether the fixed
   So does HGXK3-cap. The border is not a simulator quirk: tanks can go 200 units past the edge in diepcustom
   too, and the `arena_edge` parity check covers it. It is a real strategy (nothing can come from behind),
   but it may work less well against humans who know to look there.
+
+**Where the KDR comes from** (kills / deaths against each opponent, same 256-arena matches, temperature 1; about 6 of
+g4-E's 272 deaths and 3 to 27 of the others' had no credited killer):
+
+| Agent | large | R2 | HGX | HGXK3-cap |
+|---|---|---|---|---|
+| HGXK3 (baseline) | 1140 / 191 = 6.0 | 2249 / 107 = 21 | 255 / 107 = 2.4 | 125 / 158 = 0.8 (a copy of itself) |
+| g4-D | 2015 / 129 = 16 | 3006 / 57 = 53 | 374 / 79 = 4.7 | 204 / 77 = 2.6 |
+| g4-E | 2774 / 78 = 36 | 4351 / 50 = 87 | 534 / 78 = 6.8 | 321 / 60 = 5.4 |
+| g4-F | 1879 / 69 = 27 | 3295 / 35 = 94 | 261 / 50 = 5.2 | 190 / 50 = 3.8 |
+
+- **The pooled KDR is carried by the two weaker opponents:** 89% of g4-E's kills are of large and R2, which die most
+  often. Against the two strongest it wins about 5 to 7 to 1, not 20. It improved against all four.
+- **Most victims are fresh tanks.** In a small sample (24 arenas, first 12 minutes only, 77 kills) the median victim was
+  level 16 and 28 seconds into its life, 36% had lived under 15 seconds and 1% were level 45. Over all opponents alive,
+  the median level was 38. Killing small tanks is normal in diep.io and is what the test counts, but it is not
+  evidence that g4-E beats strong, fully grown players. Full matches and later minutes still need the same measurement.
+- For later rounds: report the split for every agent, and add fights against level 45 opponents as a target.
