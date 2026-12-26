@@ -13,5 +13,6 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g1-O.pt` | `runs/g1-O` | HGXK3-cap + 150M steps against past selves that always start at level 30–45. On the hard goal field: KDR 10.6, 0.40 deaths/h (seed 20261) |
 | `g4-E.pt` | `runs/g4-E` | g1-O + 200M steps in phase E-goal, aim-at-target actions, no entropy bonus. Hard goal field, 256 arenas, selection seed 5150: KDR 29.2, 0.36 deaths/h; fresh seeds: 22.7, 0.45 (256 arenas), 13.8, 0.72 and 28.7, 0.29 (64 each). Does not pass the proposed test |
 | `g4-F.pt` | `runs/g4-F` | g3-WA + the same training as g4-E. Same matches: KDR 26.8, 0.27 deaths/h; fresh seed: 22.3, 0.33 |
+| `g5-C.pt` | `runs/g5-C` | g4-E + 200M steps with half the minibatches (16). Hard goal field, 256 arenas, selection seed 5150: KDR 39.2, 0.23 deaths/h. Not confirmed on fresh seeds yet |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.
