@@ -464,8 +464,8 @@ the user:** KDR ≥ 20 and ≤ 0.5 deaths per hour, on seed 20261 and again on a
 **Bot kills would make the test meaningless.** Bots respawn at once and are about 90% of all kills. With
 them, HGXK3 has a KDR near 300 or higher.
 
-**The kills input.** HGX died more and more as matches went on (381, 422, 407 deaths per hour of
-match over 64 arenas; in its first 10 minutes 38). One input is "kills this life / 10", with no limit.
+**The kills input.** HGX died more and more as matches went on: against the repaired field below, 571
+deaths in the first hour, 931 in the second and 1,137 in the third, over 64 arenas. One input is "kills this life / 10", with no limit.
 Lives in training last minutes, so the networks never saw large values. Fed 100 (1,000 kills), HGX's
 action choices are all near 100% certain and its value estimate goes from 3 to 14. Cutting the input off at 2.0
 (20 kills), with no training, is now part of the checkpoint (`kill_cap` in `policy.py`). The frozen
