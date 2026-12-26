@@ -110,6 +110,7 @@ OBS_SIZE = _lib.diep_obs_size()
 MASK_SIZE = _lib.diep_mask_size()
 N_HEADS = _lib.diep_n_heads()
 ACTION_DIMS = [_lib.diep_action_dim(h) for h in range(N_HEADS)]
+N_AIM_DIRS = _lib.diep_n_aim_dirs()        # aim actions 0..N_AIM_DIRS-1 are fixed directions; then 4 nearest tanks, 4 nearest shapes
 HEAD_NAMES = ["move", "aim", "aim_dist", "fire", "repel", "stat", "upgrade"]
 TANK_NAMES = [_lib.diep_tank_name(i).decode() for i in range(_lib.diep_n_tank_ids())]
 LOG_FIELDS = ["lives", "return", "life_ticks", "peak_score", "kills", "level", "score_per_min"]

@@ -29,6 +29,7 @@ import time
 import numpy as np
 import torch
 
+import diepsim as ds
 from diepsim import PL_COLS
 from diepsim.policy import load_policy
 from eval_ffa import play
@@ -84,7 +85,26 @@ def ratio_ci(kills, deaths, rng, n=4000):
     return [float(np.percentile(r, 5)), float(np.percentile(r, 95))]
 
 
-def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progress=False):
+def snap_aim(obs, actions, rows, width=1.0):
+    """Experiment: when a chosen aim direction is within `width` direction steps of one of the 4 nearest
+    tanks (or else shapes), aim at that target exactly. Shows what finer aim is worth without training."""
+    step = 2 * np.pi / ds.N_AIM_DIRS
+    a = actions[rows, 1]
+    ang = a * step
+    best = np.full(len(rows), width * step)
+    new = a.copy()
+    for base, f, first in ((ds.OBS_SELF, ds.TANK_F, 0),
+                           (ds.OBS_SELF + ds.K_TANKS * ds.TANK_F + ds.K_PROJ * ds.PROJ_F, ds.SHAPE_F, 4)):
+        found = new != a
+        for k in range(4):
+            e = obs[rows, base + k * f:base + (k + 1) * f]
+            off = np.abs((np.arctan2(e[:, 1], e[:, 0]) - ang + np.pi) % (2 * np.pi) - np.pi)
+            hit = (e[:, -1] > 0) & (off < best) & ~found
+            best[hit], new[hit] = off[hit], ds.N_AIM_DIRS + first + k
+    actions[rows, 1] = np.where(a < ds.N_AIM_DIRS, new, a)
+
+
+def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progress=False, snap=False):
     assign = seating(arenas, seed)
     slot = np.nonzero(assign == 0)[1]                    # the candidate's slot in each arena
     victims = [n for n, *_ in PANEL] + BOTS
@@ -131,7 +151,8 @@ def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progres
                   f"deaths {d:.0f} ({time.time() - t0:.0f}s)", flush=True)
 
     res = play([pol] + panel, assign, ARENA, seed, hours * 60, threads, device,
-               temps=[temp] + [1.0] * len(panel), on_step=on_step)
+               temps=[temp] + [1.0] * len(panel), on_step=on_step,
+               fix_actions=(lambda o, a: snap_aim(o, a, rows)) if snap else None)
     end = marks[-1]
     pk, bk, d = end["by"][:, :len(PANEL)].sum(1), end["by"][:, len(PANEL):].sum(1), end["deaths"]
     total_h, rng = arenas * hours, np.random.default_rng(0)
@@ -170,6 +191,7 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--progress", action="store_true", help="print running totals every 10 game minutes")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--snap", action="store_true", help="experiment: snap the candidate's aim to nearby targets")
     ap.add_argument("--field", default="standard", choices=["standard", "hard"], help="hard: no A tanks, two HGXK3 fighters")
     args = ap.parse_args()
     if args.field == "hard":
@@ -182,7 +204,7 @@ def main():
         name, path = spec.split("=", 1)
         path, temp = (path.rsplit("@", 1)[0], float(path.rsplit("@", 1)[1])) if "@" in path else (path, 1.0)
         r = evaluate(load_policy(path, dev), panel, args.arenas, args.hours, args.seed, args.threads, dev, temp,
-                     args.progress)
+                     args.progress, args.snap)
         rows.append(dict(name=name, path=path, temperature=temp, **r))
         lo, hi = r["kdr_ci90"]
         verdict = ("PASSES" if r["passes"] else "does not pass") if r["full_size"] else "too small to judge"

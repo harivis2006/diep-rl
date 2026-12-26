@@ -35,10 +35,11 @@ FFA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip
 
 
 def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every=25, temps=None,
-         on_step=None):
+         on_step=None, fix_actions=None):
     """Run every arena; returns per-tank arrays: who, avg score, best score, deaths, kills.
 
-    on_step(s, env), if given, is called after every decision step s (0-based), to watch a match."""
+    on_step(s, env), if given, is called after every decision step s (0-based), to watch a match.
+    fix_actions(obs, actions), if given, may change the numpy actions in place before they are played."""
     assignment = np.asarray(assignment)
     n_envs, n_agents = assignment.shape
     env = VecEnv(n_envs=n_envs, threads=threads, seed=seed, **dict(cfg, n_agents=n_agents, max_ticks=0))
@@ -69,6 +70,8 @@ def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every
                 a = torch.stack([torch.multinomial(torch.softmax(l, -1), 1, generator=gen).squeeze(1) for l in logits], 1)
                 acts[ri] = a
         np.copyto(env.actions, acts.cpu().numpy().astype(np.int32))
+        if fix_actions:
+            fix_actions(obs, env.actions)
         obs, *_ = env.step(env.actions)
         if s % sample_every == 0:
             for i in range(n_envs):

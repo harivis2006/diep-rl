@@ -335,6 +335,7 @@ typedef struct {
     DiepLog log, opp_log, bot_log;
     DiepBeh beh, opp_beh, bot_beh;
     uint8_t group[MAX_PLAYERS];
+    int aim_ref[MAX_PLAYERS];   /* entity an aim-at-target action is following this decision, -1 none */
     /* > 0: group-1 agents (frozen opponents) start every life at a random level from this one to 45,
      * so the other tanks practise being the weaker one. Set by the caller, kept across resets. */
     int opp_level_min;
@@ -2128,12 +2129,15 @@ static void bot_act(Env *e, int pi) {
 
 enum { A_MOVE, A_AIM, A_AIMDIST, A_FIRE, A_REPEL, A_STAT, A_UPG, N_HEADS };
 #define N_MOVE 9
-#define N_AIM 32
+#define N_AIM 32            /* fixed aim directions: aim actions 0..31 */
+#define N_AIM_TANKS 4       /* then: aim at the k-th nearest tank on screen, leading it ... */
+#define N_AIM_SHAPES 4      /* ... and at the k-th nearest shape (the order the observation lists them in) */
+#define N_AIM_ACT (N_AIM + N_AIM_TANKS + N_AIM_SHAPES)
 #define N_AIMDIST 4
 #define N_STAT_ACT (N_STATS + 1)
 #define N_UPG_ACT 9
 #define MASK_SIZE (N_STAT_ACT + N_UPG_ACT)
-static const int ACTION_DIMS[N_HEADS] = {N_MOVE, N_AIM, N_AIMDIST, 2, 2, N_STAT_ACT, N_UPG_ACT};
+static const int ACTION_DIMS[N_HEADS] = {N_MOVE, N_AIM_ACT, N_AIMDIST, 2, 2, N_STAT_ACT, N_UPG_ACT};
 static const float AIM_DISTS[N_AIMDIST] = {150.0f, 400.0f, 800.0f, 1500.0f};
 
 #define BT_IS_DRONE(bt) ((bt) == BT_DRONE || (bt) == BT_SWARM || (bt) == BT_NECRO || (bt) == BT_MINION)
@@ -2293,6 +2297,47 @@ static void write_obs(Env *e, int pi, float *o) {
 static const float MOVE_DX[N_MOVE] = {0, 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f, 0, 0.70710678f};
 static const float MOVE_DY[N_MOVE] = {0, 0, 0.70710678f, 1, 0.70710678f, 0, -0.70710678f, -1, -0.70710678f};
 
+/* Entity behind aim action a (>= N_AIM): the k-th nearest tank or shape on screen, in the order the
+ * observation just showed them (the state has not changed since). -1 if there is no k-th one. */
+static int aim_target_ref(Env *e, int pi, int act) {
+    int k = act - N_AIM, kind = K_TANK, cap = K_TANKS;
+    if (k >= N_AIM_TANKS) { k -= N_AIM_TANKS; kind = K_SHAPE; cap = K_SHAPES; }
+    Player *p = &e->players[pi];
+    Ent *t = &e->ents[p->ent];
+    float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
+    Near nr[K_TANKS > K_SHAPES ? K_TANKS : K_SHAPES];
+    int n = 0;
+    GRID_QUERY(e, p->cam_x, p->cam_y, hw + VIEW_MARGIN, hh + VIEW_MARGIN, i, {
+        Ent *c = &e->ents[i];
+        if (i == p->ent || c->kind != kind) continue;
+        if (fabsf(c->x - p->cam_x) - c->size > hw || fabsf(c->y - p->cam_y) - c->size > hh) continue;
+        if (c->opacity <= 0 && c->death_frame < 0) continue;
+        float dx = c->x - t->x, dy = c->y - t->y;
+        near_insert(nr, &n, cap, dx * dx + dy * dy, i);
+    });
+    return k < n ? ent_ref(e->ents, nr[k].id) : -1;
+}
+
+/* Point the mouse at the entity being followed, where a bullet fired now would meet it. If it is gone or
+ * off the screen the mouse stays where it was. */
+static void aim_follow(Env *e, int pi) {
+    Player *p = &e->players[pi];
+    Ent *t = &e->ents[p->ent], *c = e->aim_ref[pi] >= 0 ? ref_get(e, e->aim_ref[pi]) : NULL;
+    if (!c || c->death_frame >= 0 || c->opacity <= 0) return;
+    float hw = VIEW_HALF_W / p->fov, hh = VIEW_HALF_H / p->fov;
+    if (fabsf(c->x - p->cam_x) - c->size > hw || fabsf(c->y - p->cam_y) - c->size > hh) return;
+    p->mx = c->x; p->my = c->y;
+    const TankDef *d = tdef(p->tank);
+    if (d->n_barrels > 0 && !BT_IS_DRONE(bdef(p->tank, 0)->btype)) {   /* drones chase the mouse: no lead */
+        float speed = bullet_speed_est(p);
+        for (int it = 0; it < 2; it++) {
+            float dx = p->mx - t->x, dy = p->my - t->y;
+            float ticks = sqrtf(dx * dx + dy * dy) / speed;
+            p->mx = c->x + c->vx * ticks; p->my = c->y + c->vy * ticks;
+        }
+    }
+}
+
 static void apply_action(Env *e, int pi, const int32_t *a) {
     Player *p = &e->players[pi];
     if (p->ent < 0 || p->manual) return;
@@ -2301,10 +2346,15 @@ static void apply_action(Env *e, int pi, const int32_t *a) {
     if (mv < 0 || mv >= N_MOVE) mv = 0;
     p->mvx = MOVE_DX[mv];
     p->mvy = MOVE_DY[mv];
-    float ang = (a[A_AIM] % N_AIM) * (D_PI2 / N_AIM);
-    float dist = AIM_DISTS[(a[A_AIMDIST] % N_AIMDIST + N_AIMDIST) % N_AIMDIST];
-    p->mx = t->x + cosf(ang) * dist;
-    p->my = t->y + sinf(ang) * dist;
+    if (a[A_AIM] >= N_AIM && a[A_AIM] < N_AIM_ACT) {
+        e->aim_ref[pi] = aim_target_ref(e, pi, a[A_AIM]);
+        aim_follow(e, pi);
+    } else {
+        float ang = (a[A_AIM] % N_AIM) * (D_PI2 / N_AIM);
+        float dist = AIM_DISTS[(a[A_AIMDIST] % N_AIMDIST + N_AIMDIST) % N_AIMDIST];
+        p->mx = t->x + cosf(ang) * dist;
+        p->my = t->y + sinf(ang) * dist;
+    }
     p->fire = a[A_FIRE] != 0;
     p->repel = a[A_REPEL] != 0;
     if (e->cfg.scripted_builds) { build_apply(e, p); return; }
@@ -2317,6 +2367,7 @@ static void refresh_aim(Env *e, int pi, const int32_t *a) {
     Player *p = &e->players[pi];
     if (p->ent < 0 || p->manual) return;
     Ent *t = &e->ents[p->ent];
+    if (a[A_AIM] >= N_AIM && a[A_AIM] < N_AIM_ACT) { aim_follow(e, pi); return; }
     float ang = (a[A_AIM] % N_AIM) * (D_PI2 / N_AIM);
     float dist = AIM_DISTS[(a[A_AIMDIST] % N_AIMDIST + N_AIMDIST) % N_AIMDIST];
     p->mx = t->x + cosf(ang) * dist;

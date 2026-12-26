@@ -17,6 +17,7 @@ int diep_obs_size(void) { return OBS_SIZE; }
 int diep_mask_size(void) { return MASK_SIZE; }
 int diep_n_heads(void) { return N_HEADS; }
 int diep_action_dim(int head) { return (head >= 0 && head < N_HEADS) ? ACTION_DIMS[head] : 0; }
+int diep_n_aim_dirs(void) { return N_AIM; }   /* aim actions from here on follow a target */
 int diep_config_size(void) { return (int)sizeof(DiepConfig); }
 void diep_get_default_config(DiepConfig *c) { *c = diep_default_config(); }
 int diep_n_tank_ids(void) { return N_TANK_IDS; }

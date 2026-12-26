@@ -325,7 +325,7 @@ export async function watchPage(main, q) {
       const te = p[fo + P.ent]; let tx = null, ty = null, tr = 50;
       const to = frame.idx.get(te); if (to !== undefined) { [tx, ty] = PX(to); tr = e[to + cols.size]; }
       if (tx != null) {
-        const aim = insight.probs[1], R0 = (tr + 26) * s, n = aim.length, mx = Math.max(...aim);
+        const aim = insight.probs[1].slice(0, 32), R0 = (tr + 26) * s, n = aim.length, mx = Math.max(...aim);
         g.fillStyle = "rgba(77,163,255,.55)";
         for (let k = 0; k < n; k++) { const a0 = (k - 0.5) * 2 * Math.PI / n, a1 = (k + 0.5) * 2 * Math.PI / n, len = 46 * s * (aim[k] / mx) + 1; g.beginPath(); g.arc(SX(tx), SY(ty), R0, a0 + 0.02, a1 - 0.02); g.arc(SX(tx), SY(ty), R0 + len, a1 - 0.02, a0 + 0.02, true); g.closePath(); g.fill(); }
         if (showObs) { g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1;

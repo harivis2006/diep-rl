@@ -122,9 +122,21 @@ def config_of(sd):
     return dict(hidden=hidden, ent=ent, ordered=ordered, self_dim=self_dim, layers=layers)
 
 
+def pad_aim_head(sd, bias=-1e9):
+    """Checkpoints from before the aim-at-target actions have a 32-way aim head. Adds the new outputs at
+    `bias`; the default makes them impossible, so an old policy plays exactly as before."""
+    w, b = sd["heads.1.weight"], sd["heads.1.bias"]
+    n = ACTION_DIMS[1] - w.shape[0]
+    if n <= 0:
+        return sd
+    return {**sd, "heads.1.weight": torch.cat([w, w.new_zeros(n, w.shape[1])]),
+            "heads.1.bias": torch.cat([b, b.new_full((n,), bias)])}
+
+
 def policy_from_state_dict(sd, device="cpu"):
     """A network of the right size for this state dict, with its weights loaded."""
     policy = Policy(**config_of(sd)).to(device)
+    sd = pad_aim_head(sd)
     policy.load_state_dict({"kill_cap": torch.tensor(float("inf")), **sd})   # absent in older checkpoints
     return policy
 
