@@ -11,5 +11,7 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `HGX-cap.pt` | `HGX-anneal.pt` with `kill_cap` 2.0 | Same weights; the kills-this-life input is cut off at 20 kills, so it keeps playing well in lives of hours |
 | `HGXK3-cap.pt` | `runs/r4-HGXK3anneal` with `kill_cap` 2.0 | Best on the goal test so far: HGX + kickstarting to `large` in duels (λ 0.3), annealed |
 | `g1-O.pt` | `runs/g1-O` | HGXK3-cap + 150M steps against past selves that always start at level 30–45. On the hard goal field: KDR 10.6, 0.40 deaths/h (seed 20261) |
+| `g4-E.pt` | `runs/g4-E` | g1-O + 200M steps in phase E-goal, aim-at-target actions, no entropy bonus. Hard goal field, 256 arenas, selection seed 5150: KDR 29.2, 0.36 deaths/h. Not confirmed on a fresh seed yet |
+| `g4-F.pt` | `runs/g4-F` | g3-WA + the same training as g4-E. Same matches: KDR 26.8, 0.27 deaths/h. Not confirmed yet |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.

@@ -640,3 +640,31 @@ December's short score test the same change was not significant.
 Correction to the round 3 notes: the total entropy also swings with the time since the arenas were last
 reset, because all arenas of one type start together. Round 4 shows swings of the same size with a fixed reward scale.
 So the early jump is not evidence that the critic was shocked. Whether the fixed scale helps has to be read from the results.
+
+### Goal round 4: results (hard field, seed 5150, 256 arenas; the seed used to pick the winner)
+
+| Agent | Temperature | KDR | Deaths/h | Agent kills/h | Never died | Score |
+|---|---|---|---|---|---|---|
+| g1-O (start of D and E) | 1 | 7.30 [5.86, 9.41] | 0.59 | 4.3 | 48% | |
+| g4-D: old arena mix | 1 | 15.73 [11.91, 22.01] | 0.46 | 7.29 | 63% | 471k |
+| g4-D | 0.5 | 25.20 [19.51, 33.47] | 0.31 | 7.71 | 68% | 478k |
+| **g4-E: E-goal from g1-O** | 1 | **29.23 [23.21, 37.92]** | 0.36 | 10.39 | 60% | 453k |
+| g4-E | 0.5 | 25.34 [20.21, 32.48] | 0.42 | 10.59 | 57% | 403k |
+| g4-F: E-goal from g3-WA | 1 | 26.79 [21.51, 34.15] | 0.27 | 7.32 | 61% | 453k |
+| g4-F | 0.5 | 25.41 [20.62, 32.17] | 0.30 | 7.51 | 59% | 433k |
+
+- All three are far above their starting points, as predicted. The recipe changed several things at once (fixed reward
+  scale, no entropy bonus, aim-at-target opened), so this does not say which one mattered.
+- A lower temperature no longer helps E and F at 0.5; without the entropy bonus they already act less randomly.
+- **Not confirmed yet.** These are the matches the winner was picked on, and round 1's gain vanished on a second
+  seed. The candidate (g4-E, temperature 1) was fixed before the confirmation in `experiments/confirm4.sh` started.
+- Caveat: `large` is in the hard field and was also in round 4's training pool. R2, HGX and HGXK3-cap were not.
+
+**How g4-E plays** (12 arenas, first 12 minutes, statistics rather than watched replays; HGXK3-cap for comparison):
+
+- Same build as before: Sprayer, all points in reload, bullet damage, penetration, speed and health regen, none in movement.
+- 42% of its aiming uses the nearest-tank actions and 20% the nearest-shape actions.
+- It stands still more (32% of actions against 14%) and spends over half its time pressed against the arena border.
+  So does HGXK3-cap. The border is not a simulator quirk: tanks can go 200 units past the edge in diepcustom
+  too, and the `arena_edge` parity check covers it. It is a real strategy (nothing can come from behind),
+  but it may work less well against humans who know to look there.
