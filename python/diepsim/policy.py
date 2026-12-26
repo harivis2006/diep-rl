@@ -29,6 +29,11 @@ def _n_ordered(ordered):
     return ordered[0] * TANK_F + ordered[1] * PROJ_F + ordered[2] * SHAPE_F
 
 
+# The self block's "kills this life / 10" input. It has no upper limit, so in a life of hours it goes
+# far outside what training (lives of minutes) ever showed the network; see `kill_cap` below.
+KILLS_IN = 38
+
+
 class Policy(nn.Module):
     def __init__(self, hidden=256, ent=64, ordered=ORDERED, self_dim=128, layers=2):
         super().__init__()
@@ -43,6 +48,8 @@ class Policy(nn.Module):
         for _ in range(layers - 1):
             trunk += [nn.Linear(hidden, hidden), nn.ReLU()]
         self.trunk = nn.Sequential(*trunk)
+        # the kills input is cut off at this value (part of the checkpoint; infinity = off)
+        self.register_buffer("kill_cap", torch.tensor(float("inf")))
         self.heads = nn.ModuleList([nn.Linear(hidden, d) for d in ACTION_DIMS])
         self.value = nn.Linear(hidden, 1)
         for h in self.heads:
@@ -67,6 +74,7 @@ class Policy(nn.Module):
 
     def forward(self, obs):
         s, t, p, h = self.split(obs)
+        s = torch.cat([s[:, :KILLS_IN], torch.minimum(s[:, KILLS_IN:KILLS_IN + 1], self.kill_cap), s[:, KILLS_IN + 1:]], 1)
         z = torch.cat([self.self_enc(s),
                        self.pool(self.tank_enc(t), t[..., -1]),
                        self.pool(self.proj_enc(p), p[..., -1]),
@@ -117,7 +125,7 @@ def config_of(sd):
 def policy_from_state_dict(sd, device="cpu"):
     """A network of the right size for this state dict, with its weights loaded."""
     policy = Policy(**config_of(sd)).to(device)
-    policy.load_state_dict(sd)
+    policy.load_state_dict({"kill_cap": torch.tensor(float("inf")), **sd})   # absent in older checkpoints
     return policy
 
 
