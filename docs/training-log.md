@@ -850,3 +850,37 @@ is the wrong starting point for this goal.
 
 **Plan:** measure every agent, 48 arenas × 60 minutes, seed 5150 (`experiments/score_baseline.sh`). Round 7 finishes training, because g7-A (full-size maps, no kill
 reward) is also a first try at this goal, but its kill/death evaluations are dropped. Predicts R2 first among the old agents and g7-A above g5-C.
+
+### Score speed: baseline of every agent (full-size map, 48 arenas × 60 min, seed 5150)
+
+| Agent | Net points/h | Gross points/h | Avg score | Kills/h (all) | Deaths/h |
+|---|---|---|---|---|---|
+| **g7-A** full-size maps, no kill reward | **282k [251k, 313k]** | 301k | 140k | 16 | 0.10 |
+| R2, temperature 0.5 | 237k [213k, 262k] | 281k | 117k | 23 | 0.56 |
+| R2 | 223k [198k, 248k] | 282k | 109k | 26 | 0.67 |
+| A | 200k [178k, 223k] | 220k | 95k | 37 | 1.15 |
+| R1 | 189k [177k, 200k] | 194k | 91k | 29 | 0.56 |
+| large | 178k [168k, 188k] | 178k | 88k | 24 | 0.06 |
+| HGX | 173k [161k, 185k] | 175k | 88k | 16 | 0.06 |
+| g7-C kill reward, small holding reward | 170k [160k, 181k] | 174k | 81k | 24 | 0.04 |
+| g4-E | 156k [151k, 162k] | 156k | 84k | 18 | 0.02 |
+| g7-B kill reward | 145k [134k, 157k] | 149k | 86k | 18 | 0.06 |
+| HGXK3-cap | 144k [137k, 151k] | 145k | 77k | 18 | 0.04 |
+| g5-C | 144k [137k, 151k] | 144k | 82k | 16 | 0.02 |
+
+- **Training on full-size maps doubled score speed in 200M steps** (g7-A against g5-C, its start).
+- **A kill reward works against it again** (g7-B, g7-C), as in December. Kills give only 3 to 6% of anybody's points; the rest is shapes.
+- g5-C's points come ever more slowly (35k in minutes 5 to 15, 18k in minutes 45 to 55), while g7-A keeps its pace better (46k, then 37k). The reward is on the
+  logarithm of the score, so points are worth less the more the agent has. That is the opposite of the goal.
+- Round 7's kill/death evaluations were dropped, so its kill/death numbers are unknown.
+
+### Score round 8: plan (written before running)
+
+First g7-A and R2 on a fresh seed (930001). Then three arms of 200M steps from g7-A, phase `F-fullmap`, no kill reward (`experiments/round8.sh`):
+
+- **g8-A** control: the same again.
+- **g8-B** reward on points themselves: 0.001 per point, nothing for holding, a fixed 5 for a death (5,000 points). Pays the same for a point at any score.
+- **g8-C** free-for-all matches three times longer (30 minutes on the biggest map). Training has only ever seen the first 10 minutes; the test is 60.
+
+Evaluation: `eval_score.py`, seed 5150, 48 arenas. Predicts B gains most, late in the match; C a smaller gain, also late; A a small gain.
+B's critic starts out fitted to another reward, so an early dip is expected.
