@@ -150,6 +150,11 @@ void vec_set_opponent_level(VecEnv *v, int min_level) {
     for (int i = 0; i < v->n_envs; i++) v->envs[i].opp_level_min = min_level;
 }
 
+/* 1: pay the kill reward for agents only, not for scripted bots. */
+void vec_set_kill_agents_only(VecEnv *v, int on) {
+    for (int i = 0; i < v->n_envs; i++) v->envs[i].kill_agents_only = on;
+}
+
 static void log_add(DiepLog *a, DiepLog *l) {
     a->n += l->n; a->sum_return += l->sum_return; a->sum_len += l->sum_len; a->sum_score += l->sum_score;
     a->sum_kills += l->sum_kills; a->sum_level += l->sum_level; a->sum_gain += l->sum_gain;

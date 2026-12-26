@@ -93,6 +93,7 @@ def _load():
     lib.vec_get_behaviour.argtypes = [P, P]
     lib.vec_set_groups.argtypes = [P, P]
     lib.vec_set_opponent_level.argtypes = [P, I]
+    lib.vec_set_kill_agents_only.argtypes = [P, I]
     lib.diep_level_score.argtypes = [I]
     lib.diep_level_score.restype = Fl
     lib.diep_view_half_w.restype = Fl
@@ -266,6 +267,10 @@ class VecEnv:
     def set_opponent_level(self, min_level):
         """Agents of group 1 (see set_groups) start every life at a random level from min_level to 45."""
         _lib.vec_set_opponent_level(self._ptr, int(min_level))
+
+    def set_kill_agents_only(self, on=True):
+        """Pay w_kill for killing agents (learners or frozen opponents) but not scripted bots."""
+        _lib.vec_set_kill_agents_only(self._ptr, int(on))
 
     def behaviour(self):
         """What agents and scripted bots did over the lives finished since the last call.

@@ -513,3 +513,33 @@ Every arm starts from HGXK3 with the cap, with its own settings (holding reward 
 Measured on the hard field, seed 20261, then a fresh seed for the winner. Main number: KDR; also
 deaths per hour, agent kills per hour and average score. With one training seed per arm and wide
 intervals, only large differences count.
+
+### Goal round 1: results (hard field, seed 20261, 64 arenas × 3 h)
+
+| Arm | KDR | Deaths/h | Agent kills/h | Never died | Avg score |
+|---|---|---|---|---|---|
+| HGXK3 (start) | 5.76 [3.77, 9.58] | 0.80 | 4.6 | 34% | 291k |
+| g1-C control | 4.62 [3.16, 7.25] | 0.82 | 3.8 | 38% | 266k |
+| **g1-O strong opponents** | **10.55 [7.49, 16.10]** | **0.40** | 4.2 | 55% | 284k |
+| g1-D death cost 1.0 | 5.91 [3.59, 11.49] | 0.79 | 4.7 | 59% | 296k |
+| g1-F HGXK3 as opponent | 3.10 [2.34, 4.26] | 0.99 | 3.1 | 23% | 239k |
+
+- **Practising as the weaker tank works, in the way predicted:** deaths halve, and lives under 2 minutes
+  fall from 106 (control) to 42. Kills per hour stay the same.
+- **A higher death cost** leaves total deaths alone, but fewer arenas have any (26 against 40): it avoids
+  the first death and then dies in streaks. It may add to g1-O.
+- **Training against HGXK3 made things worse,** even though HGXK3 is in the test field.
+- One training seed per arm. g1-O's interval does not overlap the control's.
+
+### Goal round 2: plan (written before running)
+
+First g1-O and HGXK3 on seed 777001. Then four arms from g1-O, all with its strong opponents, 150M
+steps with the learning rate falling to 0 (`experiments/round2.sh`). The target needs about twice the KDR.
+
+- **g2-C** control: more of the same. Predicts a small gain at most.
+- **g2-D** fixed death cost 1.0. Predicts more arenas without a death and few streaks.
+- **g2-K** kill reward 0.25, paid only for killing agents, not bots. Predicts more agent kills per hour
+  and more deaths. An earlier kill reward cost score, but it had no holding reward, no long horizon,
+  and also paid for bots.
+- **g2-L** free-for-all arenas four times longer (24 and 40 minutes). Many deaths come after the first 20
+  minutes, beyond anything training has shown. Predicts fewer of those.
