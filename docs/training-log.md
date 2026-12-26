@@ -783,3 +783,10 @@ g5-C blue, victim red):
 - **That may be what the test rewards:** the arena is 5,000 wide, so a corner reaches much of the map and victims
   keep coming. The real free-for-all map is 22,300 wide. Whether the KDR holds there has not been measured, and passing this test
   does not show it. That is the next measurement.
+
+### Full-size map check: plan (written before running)
+
+`eval_goal.py --map full` (not part of the goal test, which is unchanged): map 22,300 wide, 1,000 shapes, 47 players (the candidate,
+11 seats for each of the four hard-field agents, hunter, farmer), 48 arenas × 3 h, seed 920001, for g5-C and HGXK3-cap
+(`experiments/fullmap.sh`, after round 6). Predicts fewer kills per hour, since a corner sees less traffic, and a KDR well
+below 37 for g5-C but still above HGXK3-cap.

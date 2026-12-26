@@ -45,6 +45,10 @@ PANEL = [
 # 9 agents and "mixed" bots: slot 9 is a hunter, slot 10 a farmer (the simulator picks by slot % 3)
 ARENA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
 BOTS = ["hunter", "farmer"]
+# Not part of the goal test: the real map size with 47 players (11 seats per frozen agent), to see whether
+# a result from the small arena holds there. 45 agents, so the bot slots still give a hunter and a farmer.
+FULL_MAP = dict(arena_size=22300.0, n_shapes=1000, max_entities=8192)
+FULL_SEATS = 11
 # The panel networks have an input that counts the kills of the current life without a limit. Trained on
 # lives of minutes, they break down after an hour of kills (docs/training-log.md, 2026-12-26), which would
 # leave a long match full of broken opponents. Cutting that input off at 20 kills keeps them at full strength.
@@ -193,10 +197,14 @@ def main():
     ap.add_argument("--out", default=None)
     ap.add_argument("--snap", action="store_true", help="experiment: snap the candidate's aim to nearby targets")
     ap.add_argument("--field", default="standard", choices=["standard", "hard"], help="hard: no A tanks, two HGXK3 fighters")
+    ap.add_argument("--map", default="goal", choices=["goal", "full"], help="full: 22300 wide, 47 players (not the goal test)")
     args = ap.parse_args()
+    global PANEL
     if args.field == "hard":
-        global PANEL
         PANEL = HARD
+    if args.map == "full":
+        ARENA.update(FULL_MAP)
+        PANEL = [(n, p, FULL_SEATS, sha) for n, p, _, sha in PANEL]
     dev = torch.device(args.device)
     panel = panel_policies(dev)
     rows = []
@@ -207,7 +215,12 @@ def main():
                      args.progress, args.snap)
         rows.append(dict(name=name, path=path, temperature=temp, **r))
         lo, hi = r["kdr_ci90"]
-        verdict = ("PASSES" if r["passes"] else "does not pass") if r["full_size"] else "too small to judge"
+        if args.map != "goal":
+            r["passes"] = False
+        r["map"] = rows[-1]["map"] = args.map
+        rows[-1]["passes"] = r["passes"]
+        verdict = "not the goal test" if args.map != "goal" else \
+            ("PASSES" if r["passes"] else "does not pass") if r["full_size"] else "too small to judge"
         print(f"{name:14s} KDR {r['kdr']:.2f} [{lo:.2f}, {hi:.2f}] (with bot kills {r['kdr_all']:.2f}) | "
               f"deaths/h {r['deaths_per_hour']:.2f} | panel kills/h {r['panel_kills_per_hour']:.2f} | "
               f"no death {r['no_death']:.0%} | avg score {r['avg_score']:.0f} | {verdict} | {r['seconds']:.0f}s", flush=True)
