@@ -686,3 +686,39 @@ g4-E's 272 deaths and 3 to 27 of the others' had no credited killer):
   the median level was 38. Killing small tanks is normal in diep.io and is what the test counts, but it is not
   evidence that g4-E beats strong, fully grown players. Full matches and later minutes still need the same measurement.
 - For later rounds: report the split for every agent, and add fights against level 45 opponents as a target.
+
+### Goal round 4: confirmation (hard field, temperature 1, seeds not used to pick)
+
+| Agent | Seed | Arenas | KDR | Deaths/h | Both proposed numbers? |
+|---|---|---|---|---|---|
+| g4-E | 20261 | 64 | 13.76 [7.68, 30.27] | 0.72 | **no** |
+| g4-E | 910331 | 64 | 28.73 [20.19, 43.65] | 0.29 | yes |
+| g4-E | 910332 | 256 | 22.68 [18.63, 28.04] | 0.45 | yes |
+| g4-F | 910332 | 256 | 22.33 [18.17, 28.06] | 0.33 | yes |
+
+- **g4-E does not pass the proposed test**, which needs both 64-arena seeds. All 384 arenas together: KDR 21.0,
+  0.47 deaths/h. That is just over the line, so any one 64-arena run is close to a coin flip.
+- The gain over the baseline (6.25, 0.79) is real this time: every seed is far above it. The selection result (29.2) was
+  optimistic, as expected of a pick.
+- Do not retry seeds until one passes. The aim is an agent far enough above 20 to pass on any seed.
+
+Most likely action (temperature 0), seed 5150, 256 arenas, selection only: g4-E 35.87 [28.97, 45.68], 0.32 deaths/h;
+g4-F 31.84 [26.10, 39.63], 0.24; g4-D 29.93 [23.07, 40.34], 0.27; g3-WA 17.79, 0.45 (at 0.25: 14.46, 0.49). All three
+round 4 agents score higher than at temperature 1, though the intervals overlap.
+
+### Goal round 5: plan (written before running)
+
+Hypotheses: (1) the recipe has not levelled off, (2) the agent is weak against strong players because few of its
+training opponents are strong, (3) noise in the updates limits it. All arms start from g4-E and use the round 4 E-goal recipe
+for 200M steps (`experiments/round5.sh`):
+
+- **g5-A** control: the same recipe again.
+- **g5-B** stronger fixed opponents: `large`, HGXK, g4-D, g4-F instead of `large`, R1, H-anneal, HGXK.
+- **g5-C** half as many minibatches (16), so each update averages twice the data.
+
+R2, HGX and HGXK3-cap stay out of training, so the hard field remains mostly unseen (`large` is in the pool, and HGXK is a
+close relative of HGXK3). Evaluation: seed 5150, 256 arenas, temperatures 1 and 0, with the split by opponent. The
+round 4 pick at temperature 0 (g4-E) also gets a fresh seed, 910333, next to g4-D and g4-F.
+
+Predicts B gains most against HGX and HGXK3-cap (6.8 and 5.4 now), and A a little overall. If A falls below g4-E, more
+steps of this recipe are not the way.
