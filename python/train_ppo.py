@@ -171,6 +171,9 @@ def main():
                                                     "e.g. aim (a teacher without the aim-at-target actions would unteach them)")
     ap.add_argument("--open-aim", type=float, default=0.0, help="start a checkpoint that has never used the aim-at-target "
                                                               "actions with about this total probability on them")
+    ap.add_argument("--reward-scale", type=float, default=0.0, help="divide rewards by this fixed number instead of a "
+                                                                  "running estimate that starts too small (0 = estimate). Set it to the "
+                                                                  "last ppo/reward_scale of the run --init-from came from")
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
@@ -328,7 +331,7 @@ def main():
                 ret_acc = ret_acc * args.gamma + r
                 ret_rms.update(ret_acc)
                 ret_acc[done] = 0
-                r_t = torch.from_numpy(r / ret_rms.std).to(dev)
+                r_t = torch.from_numpy((r / (args.reward_scale or ret_rms.std)).astype(np.float32)).to(dev)
                 if args.bootstrap_trunc:
                     # the arena reset on its time limit, not a death: the next observation belongs to a
                     # new arena, so stand in this state's own value for the one that was cut off

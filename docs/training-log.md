@@ -593,3 +593,34 @@ control (`experiments/round3.sh`):
 - **g3-WD** the same with a fixed death cost of 1.0, because each death in a streak costs a small tank
   almost nothing now. Predicts the fewest deaths.
 - **g3-WA** the same as g3-W with the aim-at-target actions opened. Predicts more kills than g3-W.
+
+### Goal round 3: results (hard field, seed 5150, 256 arenas)
+
+| Agent | KDR | Deaths/h | Agent kills/h | Never died | Separate death events | Entropy at the end |
+|---|---|---|---|---|---|---|
+| g1-O (start) | 7.30 [5.86, 9.41] | 0.59 | 4.3 | 48% | 191 | 3.4 |
+| g2-C (control) | 3.36 [2.79, 4.14] | 1.02 | 3.4 | 39% | 286 | 3.7 |
+| g3-W outclassed arenas | 3.47 [2.82, 4.33] | 0.93 | 3.3 | 31% | 320 | 4.7 |
+| g3-WD plus death cost 1.0 | 2.03 [1.77, 2.35] | 1.18 | 2.4 | 11% | 480 | 4.8 |
+| g3-WA plus aim-at-target | 6.57 [5.30, 8.30] | 0.65 | 4.2 | 46% | 232 | 4.9 |
+
+- The outclassed arenas alone did nothing over the control. The death cost made things worse again.
+- **The aim-at-target actions roughly double the KDR once they are trained** (g3-WA against g3-W). The
+  agent uses them for over half its aiming. That only makes up for what the training itself lost.
+- **Continuing training makes a finished agent worse.** A likely reason is in the logs of every run that starts
+  from another run's weights: rewards are divided by a running estimate that restarts at about 0.8 and only
+  reaches 2.7 after some 15M steps. The critic was trained at 2.7, so its values are over three times too small for the
+  rewards it sees, just when the learning rate is highest. The policy's randomness jumps in that window
+  (g2-C: 2.4 to 3.8 in 6M steps). Rounds 1 to 3, and the restarts for annealing before them, all had this.
+
+### Goal round 4: plan (written before running)
+
+First, g1-O, g3-WA and HGXK3 with less random action choice (temperature 0.5, and 0 for g1-O).
+
+Then three arms of 200M steps with a fixed reward scale of 2.7 and no entropy bonus (both changed together, to
+get a recipe that works first), and the aim-at-target actions (`experiments/round4.sh`):
+
+- **g4-D** from g1-O, the old arena mix (phase D). **g4-E** from g1-O, phase E-goal. **g4-F** from g3-WA, phase E-goal.
+
+Predicts no early jump in randomness, and all three above their starting points. If they still fall below, the
+cause is something else (noise in the updates is the next suspect: larger batches).
