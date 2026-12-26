@@ -4,7 +4,11 @@ Reinforcement learning for classic diep.io free-for-all, trained in our own simu
 
 ## The goal
 
-Train an agent that reaches a **kill/death ratio above 20** and **stays alive for hours**, in FFA.
+**Gain score as fast as possible in full-size free-for-all matches** (the user, 2026-12-26 22:21 UTC): an active agent that farms points quickly and
+does not hide. Not dying and killing other agents matter only as far as they help score. "Real FFA" means realistic matches in the simulator, never
+the live game. The score test is `python/eval_score.py` (22,300-wide map, 47 players); its pass numbers still need the user's confirmation.
+
+The kill/death goal and its test below were the target until then. They are kept as a record and as a side measure.
 
 - **Opponents it is measured against:** a fixed panel of earlier agents (`models/large.pt`, `models/R2.pt`, `models/HGX-anneal.pt`, `models/HGXK3-cap.pt`) plus scripted bots (hunter and farmer). Not against copies of itself: against itself any agent averages about 1:1.
 - **The panel and the bots are frozen.** Adding a new champion to the panel, changing bot settings, or changing how kills, deaths or life length are counted needs the user's approval. Never weaken the test to make the goal easier.

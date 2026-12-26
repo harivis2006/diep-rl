@@ -836,3 +836,17 @@ The user chose "small arena plus full-size map" at 22:19 UTC: KDR at least 20 an
 of frozen agents per hour on the full-size map. Three details were not spelled out in the question and were set here, then reported to them:
 the field is the harder one (large, R2, HGX, HGXK3-cap); the full map uses 48 arenas; both maps need seed 20261 and a fresh seed.
 Round 7 was already training by then, with its plan and evaluation unchanged. No agent passes yet: g5-C passes the small arena and fails the full map.
+
+### 2026-12-26 22:21 UTC: the goal is now score speed
+
+The user, minutes after confirming the kill/death test: "It should be an active agent that farms points quickly. That should be the ultimate goal: to increase
+score as quickly as possible. All other things are instrumental (it can't die, killing other agents). But the main goal should be getting score as
+quickly as possible in real ffa". The kill/death test stays in the repo unchanged as a side measure.
+
+**Measure (proposal, to be confirmed):** `python/eval_score.py`, the full-size map with 47 players, one candidate per arena, everybody starting at level 1.
+Main number: net points per hour, which is points gained minus points lost by dying. It counts deaths exactly as much as they cost.
+In the three-hour full-map matches the old R2 averaged 324k points, `large` 258k, HGX 229k, and g5-C and HGXK3-cap about 171k and 165k. So the round 1 to 6 line
+is the wrong starting point for this goal.
+
+**Plan:** measure every agent, 48 arenas × 60 minutes, seed 5150 (`experiments/score_baseline.sh`). Round 7 finishes training, because g7-A (full-size maps, no kill
+reward) is also a first try at this goal, but its kill/death evaluations are dropped. Predicts R2 first among the old agents and g7-A above g5-C.
