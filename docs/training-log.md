@@ -624,3 +624,19 @@ get a recipe that works first), and the aim-at-target actions (`experiments/roun
 
 Predicts no early jump in randomness, and all three above their starting points. If they still fall below, the
 cause is something else (noise in the updates is the next suspect: larger batches).
+
+**Less random action choice (measured before round 4; 256 arenas, seed 5150, hard field):**
+
+| Agent | Temperature 1 | 0.5 | 0 (most likely action) |
+|---|---|---|---|
+| HGXK3 | 6.25 [5.23, 7.57], 0.79 deaths/h | 8.25 [6.86, 10.16], 0.64 | |
+| g1-O | 7.30 [5.86, 9.41], 0.59 | 10.58 [8.59, 13.18], 0.49 | **12.64 [9.93, 16.49], 0.51** |
+| g3-WA | 6.57 [5.30, 8.30], 0.65 | **13.02 [10.53, 16.28], 0.48** | |
+
+The largest gain so far, with no training. The agents sample every action, 6 times a second, and
+the random choices cost both deaths and kills. The frozen opponents keep temperature 1, as always. In
+December's short score test the same change was not significant.
+
+Correction to the round 3 notes: the total entropy also swings with the time since the arenas were last
+reset, because all arenas of one type start together. Round 4 shows swings of the same size with a fixed reward scale.
+So the early jump is not evidence that the critic was shocked. Whether the fixed scale helps has to be read from the results.
