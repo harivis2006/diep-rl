@@ -52,12 +52,17 @@ TPS = 25
 GATE = dict(kdr=20.0, deaths_per_hour=0.5, arenas=64, hours=3.0)
 
 
+# A field without the easy tank (A) and with the best fighter so far, HGXK3. Not in git yet: its file is
+# checked for the capped kills input only. Proposed on 2026-12-26 as the harder version of the test.
+HARD = PANEL[1:] + [("HGXK3", "models/HGXK3-cap.pt", 2, None)]
+
+
 def panel_policies(device):
     out = []
     for name, path, _, sha in PANEL:
         path = os.path.join(ROOT, path)
         with open(path, "rb") as f:
-            if hashlib.sha256(f.read()).hexdigest() != sha:
+            if sha and hashlib.sha256(f.read()).hexdigest() != sha:
                 raise SystemExit(f"{path} is not the frozen panel file for {name}")
         pol = load_policy(path, device)
         pol.kill_cap.fill_(PANEL_KILL_CAP)
@@ -165,7 +170,11 @@ def main():
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--progress", action="store_true", help="print running totals every 10 game minutes")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--field", default="standard", choices=["standard", "hard"], help="hard: no A tanks, two HGXK3 fighters")
     args = ap.parse_args()
+    if args.field == "hard":
+        global PANEL
+        PANEL = HARD
     dev = torch.device(args.device)
     panel = panel_policies(dev)
     rows = []
