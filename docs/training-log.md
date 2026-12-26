@@ -756,3 +756,30 @@ Then three arms of 200M steps from g5-C, all with g5-C's settings and pool (`exp
 - **g6-C** past selves in free-for-all arenas always at level 45 (`--opp-min-level 45`, was 30), to train against grown tanks.
 
 Predicts B above A if noise is the limit; C better against HGX and HGXK3-cap. Evaluation: temperature 1, seed 5150, 256 arenas.
+
+### g5-C confirmation: passes both proposed numbers on both seeds
+
+Hard field, temperature 1, all fixed before the runs. The test itself is still a proposal the user has not confirmed.
+
+| Seed | Arenas | KDR | Deaths/h | Never died | Score | KDR after hours 1, 2, 3 |
+|---|---|---|---|---|---|---|
+| 20261 | 64 | 28.31 [17.68, 53.48] | 0.30 | 64% | 466k | 17.4, 24.4, 28.3 |
+| 910334 | 64 | 49.06 [32.47, 82.34] | 0.18 | 69% | 495k | 34.3, 43.7, 49.1 |
+| 910335 | 256 | 37.66 [29.74, 48.95] | 0.23 | 66% | 482k | 26.5, 35.4, 37.7 |
+
+All 384 arenas: 10,137 kills, 273 deaths, KDR 37.1, 0.24 deaths/h. By opponent (kills / deaths): large 3773/97 = 39,
+R2 5381/56 = 96, HGX 560/61 = 9.2, HGXK3-cap 423/40 = 10.6. On seed 20261 the lower end of the interval is
+still below 20. 20261 was also used on earlier candidates; the other two seeds were new.
+
+Round 4 agents at temperature 0 on a fresh seed (910333, 256 arenas): g4-E 31.47, 0.38; g4-D 24.83, 0.31; g4-F 23.69, 0.30.
+
+**What the kills look like** (24 kills from 6 arenas, first 14 minutes; frames of six in `docs/img/g5-C-kills.png`,
+g5-C blue, victim red):
+
+- No sign of a simulator bug: ordinary bullets, long range, g5-C at full health.
+- **It camps in the corner.** 17 of the 24 kills were from the outer corner of the arena and 20 from a wall. After minute 8
+  it spends 44% of its time in a corner and 82% at a wall (10 arenas, 8 minutes). HGXK3-cap does the same (56%, 87%), so training did
+  not invent it.
+- **That may be what the test rewards:** the arena is 5,000 wide, so a corner reaches much of the map and victims
+  keep coming. The real free-for-all map is 22,300 wide. Whether the KDR holds there has not been measured, and passing this test
+  does not show it. That is the next measurement.
