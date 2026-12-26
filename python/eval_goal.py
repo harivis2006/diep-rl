@@ -44,6 +44,10 @@ PANEL = [
 # 9 agents and "mixed" bots: slot 9 is a hunter, slot 10 a farmer (the simulator picks by slot % 3)
 ARENA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
 BOTS = ["hunter", "farmer"]
+# The panel networks have an input that counts the kills of the current life without a limit. Trained on
+# lives of minutes, they break down after an hour of kills (docs/training-log.md, 2026-12-26), which would
+# leave a long match full of broken opponents. Cutting that input off at 20 kills keeps them at full strength.
+PANEL_KILL_CAP = 2.0
 TPS = 25
 GATE = dict(kdr=20.0, deaths_per_hour=0.5, arenas=64, hours=3.0)
 
@@ -55,7 +59,9 @@ def panel_policies(device):
         with open(path, "rb") as f:
             if hashlib.sha256(f.read()).hexdigest() != sha:
                 raise SystemExit(f"{path} is not the frozen panel file for {name}")
-        out.append(load_policy(path, device))
+        pol = load_policy(path, device)
+        pol.kill_cap.fill_(PANEL_KILL_CAP)
+        out.append(pol)
     return out
 
 
