@@ -1,0 +1,12 @@
+# Key policies
+
+Trained weights worth keeping. Everything else under `runs/` (checkpoints, metrics) is local and not in git; results are written up in `docs/training-log.md`.
+
+| File | Run it came from | What it is |
+|---|---|---|
+| `branch-A.pt` | `runs/branch-A` (2.94B steps) | The small network after phases A–D; the original teacher |
+| `large.pt` | `runs/large` | Large network (1.3M parameters) distilled from branch A, then self-play: the strongest duellist, a weaker FFA scorer |
+| `R2.pt` | `runs/reward-R2` (1B steps) | Large network trained without a kill reward: the FFA-score baseline |
+| `HGX-anneal.pt` | `runs/r4-HGXanneal` | Current best for score and survival: R2 + holding reward, γ 0.999, aggressive opponents in the pool, learning rate annealed to 0 |
+
+`tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.
