@@ -29,7 +29,8 @@ have_ssh() { grep -q "^Host $HOST\$" ~/.ssh/config 2>/dev/null; }
 ssm_run() {   # ssm_run <timeout seconds> <command>; runs as ubuntu in ~/diep-rl
   local id cmd cid st
   id=$(field InstanceId)
-  cmd=$(python3 -c 'import json,shlex,sys; print(json.dumps({"commands":["sudo -iu ubuntu bash -lc "+shlex.quote("cd ~/diep-rl && "+sys.argv[1])],"executionTimeout":[sys.argv[2]]}))' "$2" "$1")
+  # sent as a base64 script file: passing the text through `sudo -i` would mangle its $ and quotes
+  cmd=$(python3 -c 'import base64,json,sys; b=base64.b64encode(("cd ~/diep-rl || exit 1\n"+sys.argv[1]+"\n").encode()).decode(); print(json.dumps({"commands":["f=$(mktemp); echo "+b+" | base64 -d > $f; chmod 644 $f; sudo -iu ubuntu bash -l $f; s=$?; rm -f $f; exit $s"],"executionTimeout":[sys.argv[2]]}))' "$2" "$1")
   cid=$(aws_ ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript --parameters "$cmd" \
         --timeout-seconds 60 --query Command.CommandId --output text)
   while :; do
