@@ -47,6 +47,14 @@ def main():
     assert kills > 0
     print(f"ok kill matrix ({kills} kills)")
 
+    env.set_groups([0, 0, 1, 1])
+    env.set_opponent_level(30)
+    env.reset(seed=6)
+    lv = np.array([env.export_state(i)[1][:4, ds.PL_COLS.index("level")] for i in range(env.n_envs)])
+    assert (lv[:, 2:] >= 30).all() and (lv[:, :2] < 30).all(), "only group-1 agents start high"
+    env.set_opponent_level(0)
+    print("ok opponent start level")
+
     log = env.log()
     print("ok log agents", {k: round(v, 2) for k, v in log["agents"].items()})
     print("ok log bots  ", {k: round(v, 2) for k, v in log["bots"].items()})

@@ -452,3 +452,64 @@ minutes. It still loses duels badly when hunted; HGXK3 is the most balanced alte
 **Next:** close the gap between HGX (survival) and HGXK3 (fighting): kickstarting only on
 the "hunted" situations rather than all duel arenas, or a decaying λ; anneal γ further
 (0.9995) since longer horizons kept paying; and test against human play in the viewer.
+
+## 2026-12-26: the goal test, and an input that broke agents in long lives
+
+New goal: kill/death ratio above 20 while staying alive for hours. The test is `python/eval_goal.py`:
+one candidate per arena in the small free-for-all (5000 units, 90 shapes), two seats for each of four
+frozen agents, one hunter and one farmer bot, 64 arenas × 3 hours. **KDR counts kills of the frozen
+agents only**; every death counts. **The pass numbers and the field are proposed, not yet confirmed by
+the user:** KDR ≥ 20 and ≤ 0.5 deaths per hour, on seed 20261 and again on a fresh seed.
+
+**Bot kills would make the test meaningless.** Bots respawn at once and are about 90% of all kills. With
+them, HGXK3 has a KDR near 300 or higher.
+
+**The kills input.** HGX died more and more as matches went on (381, 422, 407 deaths per hour of
+match over 64 arenas; in its first 10 minutes 38). One input is "kills this life / 10", with no limit.
+Lives in training last minutes, so the networks never saw large values. Fed 100 (1,000 kills), HGX's
+action choices are all near 100% certain and its value estimate goes from 3 to 14. Cutting the input off at 2.0
+(20 kills), with no training, is now part of the checkpoint (`kill_cap` in `policy.py`). The frozen
+opponents have the same fault, so the test caps theirs as well; otherwise the field would be half
+broken after an hour and the test too easy.
+
+Results against that repaired field (seed 20261 unless noted; brackets are 90% intervals over arenas):
+
+| Agent | Field | KDR | Deaths/h | Agent kills/h | Never died | Avg score |
+|---|---|---|---|---|---|---|
+| HGX, no cap | standard | 1.23 [1.02, 1.49] | 13.74 | 16.8 | 0% | 77k |
+| HGX, cap | standard | 28.1 [19.1, 46.4] | 0.92 | 25.9 | 42% | 503k |
+| HGX, cap, seed 777001 | standard | 35.4 [21.9, 70.4] | 0.72 | 25.5 | 64% | 527k |
+| large, cap | standard | 1.60 [1.27, 2.05] | 22.65 | 36.2 | 0% | 139k |
+| **HGXK3, cap** | standard | 60.7 [37.4, 118] | 0.43 | 26.2 | 62% | 377k |
+| **HGXK3, cap, seed 777001** | standard | 28.7 [15.2, 92.0] | 1.02 | 29.2 | 70% | 379k |
+| HGXK3, cap | hard | 5.76 [3.77, 9.58] | 0.80 | 4.6 | 34% | 291k |
+| HGX, cap | hard | 2.65 [1.94, 3.78] | 2.11 | 5.6 | 22% | 318k |
+
+- **Standard field:** branch A, large, R2, HGX. HGXK3 meets both numbers on the first seed and misses
+  the death limit on the fresh one. Two thirds of its kills are branch A, the weak small network.
+- **Hard field (proposed for the goal):** HGXK3 instead of branch A.
+- **HGXK3 is the best agent for this goal**, not HGX: being able to fight cuts deaths in long matches.
+- **How it dies, standard field:** almost only early. On seed 20261, 79 of 83 deaths came in the first
+  20 minutes. Most deaths are streaks: 68 of 83 lives that ended had lasted under 2 minutes, and two arenas
+  hold 38 of the 83. A tank that dies comes back at level 22 or lower among level-45 tanks and is
+  killed again. In the hard field first deaths also come later (63 of 153 deaths in the second hour).
+- `eval_ffa.py`'s arena has two farmer bots, not a hunter and a farmer as its text says: the bot type
+  goes by slot number, and its first bot is slot 10. Left as it is so old numbers stay comparable.
+
+### Goal round 1: plan (written before running)
+
+Every arm starts from HGXK3 with the cap, with its own settings (holding reward 0.01, no kill reward,
+γ 0.999, kickstarting to `large` in duels at 0.3), 150M steps, learning rate 1e-4 falling to 0. One change per arm
+(`experiments/round1.sh`):
+
+- **g1-C** control. The learner now trains with the cap in place. Predicts little change.
+- **g1-O** past selves in free-for-alls start every life at level 30–45. Practises being the weaker
+  tank. Predicts fewer death streaks, so the largest drop in deaths per hour.
+- **g1-D** fixed cost of a death 0.25 → 1.0. Predicts fewer deaths but also fewer kills.
+- **g1-F** HGXK3 replaces R1 among the opponents that are always in play. Predicts better results
+  against strong fighters. Caution: HGXK3 and `large` are also in the test field, so a gain here may
+  be specific to them; check a winner against agents outside the field (H annealed, HGXK).
+
+Measured on the hard field, seed 20261, then a fresh seed for the winner. Main number: KDR; also
+deaths per hour, agent kills per hour and average score. With one training seed per arm and wide
+intervals, only large differences count.

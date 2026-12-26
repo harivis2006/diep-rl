@@ -156,6 +156,8 @@ def main():
                                                                    "this many steps in the pool for good (0 = off)")
     ap.add_argument("--pool-fixed", default="", help="comma-separated policy files that are always among the active "
                                                     "past selves (same network size as the learner)")
+    ap.add_argument("--opp-min-level", type=int, default=0, help="in free-for-all arenas past selves start every life "
+                                                               "at a random level from this one to 45 (0 = off)")
     ap.add_argument("--bootstrap-trunc", type=int, default=0, help="1: when an arena resets on its time limit, "
                                                                  "bootstrap from the value instead of treating it as a death")
     ap.add_argument("--kick-teacher", default=None, help="kickstarting: a policy whose action choices the learner is "
@@ -228,7 +230,8 @@ def main():
         """Build the arenas of a phase and everything sized by its number of learning tanks."""
         nonlocal phase
         phase = name
-        env = cur.MultiEnv(name, agents=args.agents, threads=args.threads, seed=args.seed + steps % 100003)
+        env = cur.MultiEnv(name, agents=args.agents, threads=args.threads, seed=args.seed + steps % 100003,
+                           opp_min_level=args.opp_min_level)
         N = len(env.learner_rows)
         b = dict(obs=torch.zeros((T, N, ds.OBS_SIZE), device=dev),
                  mask=torch.zeros((T, N, ds.MASK_SIZE), dtype=torch.uint8, device=dev),

@@ -104,7 +104,7 @@ class MultiEnv:
                    arena number for each (all past-self tanks in one arena share an opponent)
     """
 
-    def __init__(self, phase, agents=768, threads=4, seed=1, frameskip=4):
+    def __init__(self, phase, agents=768, threads=4, seed=1, frameskip=4, opp_min_level=0):
         self.phase, self.threads = phase, threads
         ph = PHASES[phase]
         self.parts = []
@@ -117,6 +117,8 @@ class MultiEnv:
                          **scenario_config(name, ph["scripted_builds"], frameskip))
             na = env.n_agents
             env.set_groups([0] * sc["learners"] + [1] * sc["past"])
+            if sc["group"] in ("small_ffa", "full_ffa"):     # duels keep their matched levels
+                env.set_opponent_level(opp_min_level)
             for a in range(n_arenas):
                 base = row + a * na
                 learner.extend(range(base, base + sc["learners"]))

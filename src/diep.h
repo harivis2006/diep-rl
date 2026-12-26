@@ -335,6 +335,9 @@ typedef struct {
     DiepLog log, opp_log, bot_log;
     DiepBeh beh, opp_beh, bot_beh;
     uint8_t group[MAX_PLAYERS];
+    /* > 0: group-1 agents (frozen opponents) start every life at a random level from this one to 45,
+     * so the other tanks practise being the weaker one. Set by the caller, kept across resets. */
+    int opp_level_min;
     /* who killed whom since the arena was reset: [killer][victim] (statistics only, never read by the game) */
     int kill_matrix[MAX_PLAYERS][MAX_PLAYERS];
     /* agent buffers (owned by caller) */
@@ -990,6 +993,11 @@ static void spawn_player(Env *e, int pi, float x, float y) {
         else lvl = lo + (int)(rng_f(&e->rng) * (hi - lo + 1));
         if (lvl < lo) lvl = lo;
         if (lvl > hi) lvl = hi;
+    }
+    if (e->opp_level_min > 0 && p->is_agent && e->group[p - e->players] == 1) {
+        rand_start = 1;
+        lvl = e->opp_level_min + (int)(rng_f(&e->rng) * (MAX_LEVEL - e->opp_level_min + 1));
+        if (lvl > MAX_LEVEL) lvl = MAX_LEVEL;
     }
     if (p->is_agent && e->cfg.spawn_level > 0) lvl = e->cfg.spawn_level;
     player_set_level(e, p, lvl);

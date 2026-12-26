@@ -145,6 +145,11 @@ void vec_set_groups(VecEnv *v, const uint8_t *pattern) {
         for (int a = 0; a < v->envs[i].cfg.n_agents; a++) v->envs[i].group[a] = pattern[a];
 }
 
+/* Start every life of a group-1 agent at a random level from min_level to 45 (0 = the normal rule). */
+void vec_set_opponent_level(VecEnv *v, int min_level) {
+    for (int i = 0; i < v->n_envs; i++) v->envs[i].opp_level_min = min_level;
+}
+
 static void log_add(DiepLog *a, DiepLog *l) {
     a->n += l->n; a->sum_return += l->sum_return; a->sum_len += l->sum_len; a->sum_score += l->sum_score;
     a->sum_kills += l->sum_kills; a->sum_level += l->sum_level; a->sum_gain += l->sum_gain;

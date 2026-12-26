@@ -92,6 +92,7 @@ def _load():
     lib.diep_projectile_barrel_info.argtypes = [I, P]
     lib.vec_get_behaviour.argtypes = [P, P]
     lib.vec_set_groups.argtypes = [P, P]
+    lib.vec_set_opponent_level.argtypes = [P, I]
     lib.diep_level_score.argtypes = [I]
     lib.diep_level_score.restype = Fl
     lib.diep_view_half_w.restype = Fl
@@ -261,6 +262,10 @@ class VecEnv:
         pat = np.zeros(self.n_agents, dtype=np.uint8)
         pat[:len(pattern)] = pattern
         _lib.vec_set_groups(self._ptr, pat.ctypes.data)
+
+    def set_opponent_level(self, min_level):
+        """Agents of group 1 (see set_groups) start every life at a random level from min_level to 45."""
+        _lib.vec_set_opponent_level(self._ptr, int(min_level))
 
     def behaviour(self):
         """What agents and scripted bots did over the lives finished since the last call.
