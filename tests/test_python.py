@@ -75,7 +75,29 @@ def main():
         print(f"throughput threads={threads}: {n * env.num_agents / dt:,.0f} agent-steps/s "
               f"({n * env.n_envs * env.config.frameskip / dt:,.0f} game ticks/s)")
         env.close()
+    goal_test_is_frozen()
     print("python tests passed")
+
+
+def goal_test_is_frozen():
+    """The user confirmed these on 2026-12-26. Do not edit them to make this pass: a change needs their approval."""
+    import eval_goal as g
+    assert g.GATE == dict(small=dict(kdr=20.0, deaths_per_hour=0.5, kills_per_hour=0.0, arenas=64, hours=3.0),
+                          full=dict(kdr=20.0, deaths_per_hour=0.5, kills_per_hour=5.0, arenas=48, hours=3.0))
+    assert [(n, seats, sha[:8]) for n, _, seats, sha in g.HARD] == [
+        ("large", 2, "6b4712b1"), ("R2", 2, "4283cfd9"), ("HGX", 2, "0d0f1144"), ("HGXK3", 2, "c834d0a8")]
+    assert g.ARENA == dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
+    assert g.FULL_MAP == dict(arena_size=22300.0, n_shapes=1000, max_entities=8192) and g.FULL_SEATS == 11
+    assert g.BOTS == ["hunter", "farmer"] and g.PANEL_KILL_CAP == 2.0
+    base = dict(arenas=64, hours=3.0, kdr=20.0, deaths_per_hour=0.5, panel_kills_per_hour=1.0)
+    for change, field, where, want in [({}, "hard", "small", True), ({}, "hard", "full", False),
+                                       (dict(panel_kills_per_hour=5.0), "hard", "full", True),
+                                       (dict(kdr=19.9), "hard", "small", False), (dict(deaths_per_hour=0.51), "hard", "small", False),
+                                       (dict(arenas=63), "hard", "small", False), ({}, "standard", "small", False)]:
+        r = {**base, **change}
+        g.judge(r, field, where)
+        assert r["passes"] == want, (change, field, where)
+    print("ok goal test frozen")
 
 
 if __name__ == "__main__":

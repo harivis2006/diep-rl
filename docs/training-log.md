@@ -829,3 +829,10 @@ at 100k score, and only 5% of learners train on full-size maps. Three arms of 20
 
 Evaluation: goal test (seed 5150, 256 arenas) and the full map (seed 920001, 48 arenas), temperature 1. Predicts A changes little, B hunts more,
 C most, with more deaths in both. The question is whether kills rise faster than deaths.
+
+### 2026-12-26: the goal test is confirmed and frozen
+
+The user chose "small arena plus full-size map" at 22:19 UTC: KDR at least 20 and at most 0.5 deaths/h on both maps, plus at least 5 kills
+of frozen agents per hour on the full-size map. Three details were not spelled out in the question and were set here, then reported to them:
+the field is the harder one (large, R2, HGX, HGXK3-cap); the full map uses 48 arenas; both maps need seed 20261 and a fresh seed.
+Round 7 was already training by then, with its plan and evaluation unchanged. No agent passes yet: g5-C passes the small arena and fails the full map.

@@ -6,10 +6,9 @@ Reinforcement learning for classic diep.io free-for-all, trained in our own simu
 
 Train an agent that reaches a **kill/death ratio above 20** and **stays alive for hours**, in FFA.
 
-- **Opponents it is measured against:** a fixed panel of earlier agents (`models/branch-A.pt`, `models/large.pt`, `models/R2.pt`, `models/HGX-anneal.pt`) plus scripted bots (hunter and farmer). Not against copies of itself: against itself any agent averages about 1:1.
+- **Opponents it is measured against:** a fixed panel of earlier agents (`models/large.pt`, `models/R2.pt`, `models/HGX-anneal.pt`, `models/HGXK3-cap.pt`) plus scripted bots (hunter and farmer). Not against copies of itself: against itself any agent averages about 1:1.
 - **The panel and the bots are frozen.** Adding a new champion to the panel, changing bot settings, or changing how kills, deaths or life length are counted needs the user's approval. Never weaken the test to make the goal easier.
-- **Proposed gate (confirm the exact numbers with the user before relying on it):** over at least 64 arenas of 3-hour matches, on the seed used for selection and again on a fresh seed, the candidate's pooled KDR (kills / deaths) is at least 20, and it dies at most 0.5 times per game-hour (an average life of 2 hours or more).
-- **First task:** there is no goal test yet. Build `python/eval_goal.py` on top of `python/eval_ffa.py`'s `play()` (it already returns per-tank kills and deaths), measure the current best (`HGX-anneal`) on it as the baseline, then keep the script fixed.
+- **The goal test (confirmed by the user on 2026-12-26, frozen):** `python/eval_goal.py`, 3-hour matches, on two maps, each on seed 20261 and again on a fresh seed. Small arena (5,000 wide, 64 arenas): pooled KDR (kills of frozen agents / all deaths) at least 20 and at most 0.5 deaths per game-hour. Full-size map (22,300 wide, 47 players, 48 arenas): the same, plus at least 5 kills of frozen agents per hour. `tests/test_python.py` guards the numbers.
 - **History:** until 2026-12-25 the goal was FFA leaderboard score and survival, not fights. The current best was chosen for that: 69k average score over 30 minutes, 3.5 deaths per 30 minutes, but it avoids fights and loses duels about 1:12. The training log found that a kill reward pulls the agent toward fighting and costs score, and that duelling skill had to be taught back (kickstarting), not rediscovered. The new goal needs both kills and survival. Keep reporting average score too.
 
 ## Standing decisions from the user

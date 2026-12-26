@@ -16,8 +16,19 @@ a tank can collect any number of them without being good at fighting. For every 
   no death  share of arenas in which the candidate never died
   score     time-averaged leaderboard score
 
-THIS TEST IS THE YARDSTICK. Once the user has confirmed it, the panel, the bots, the arena, the
-counting and the pass numbers below do not change without their approval. The panel files are
+THIS TEST IS THE YARDSTICK, confirmed by the user on 2026-12-26 and frozen. The field, the bots, the
+maps, the counting and the pass numbers below do not change without their approval. A candidate
+passes when it meets GATE on both maps, each on seed 20261 and on a seed never used before:
+
+    python python/eval_goal.py --cand X=models/X.pt --seed 20261 --out small.json              # 64 arenas
+    python python/eval_goal.py --cand X=models/X.pt --seed 20261 --map full --out full.json    # 48 arenas
+
+  small  5,000 wide, two seats per frozen agent
+  full   22,300 wide (the real free-for-all size), 11 seats per frozen agent, 47 players; here it
+         must also kill enough frozen agents per hour, so an agent that only hides does not pass
+
+The confirmed field is "hard": large, R2, HGX and HGXK3. "standard" is the first draft's field, kept
+to reproduce old results; it can no longer pass. The panel files are
 checked against fixed hashes, so a replaced weight file is an error and not a silent change.
 """
 import argparse
@@ -45,8 +56,7 @@ PANEL = [
 # 9 agents and "mixed" bots: slot 9 is a hunter, slot 10 a farmer (the simulator picks by slot % 3)
 ARENA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
 BOTS = ["hunter", "farmer"]
-# Not part of the goal test: the real map size with 47 players (11 seats per frozen agent), to see whether
-# a result from the small arena holds there. 45 agents, so the bot slots still give a hunter and a farmer.
+# The goal test's second map: real size, 47 players. 45 agents, so the bot slots still give a hunter and a farmer.
 FULL_MAP = dict(arena_size=22300.0, n_shapes=1000, max_entities=8192)
 FULL_SEATS = 11
 # The panel networks have an input that counts the kills of the current life without a limit. Trained on
@@ -54,11 +64,12 @@ FULL_SEATS = 11
 # leave a long match full of broken opponents. Cutting that input off at 20 kills keeps them at full strength.
 PANEL_KILL_CAP = 2.0
 TPS = 25
-GATE = dict(kdr=20.0, deaths_per_hour=0.5, arenas=64, hours=3.0)
+GATE = dict(small=dict(kdr=20.0, deaths_per_hour=0.5, kills_per_hour=0.0, arenas=64, hours=3.0),
+            full=dict(kdr=20.0, deaths_per_hour=0.5, kills_per_hour=5.0, arenas=48, hours=3.0))
 
 
 # A field without the easy tank (A) and with the best fighter so far, HGXK3.
-# Proposed on 2026-12-26 as the harder version of the test.
+# The confirmed field of the goal test.
 HARD = PANEL[1:] + [("HGXK3", "models/HGXK3-cap.pt", 2, "c834d0a8742082152c5d690639251371f1f4b9d3f5696f0a9b379e77163dea19")]
 
 
@@ -179,26 +190,33 @@ def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progres
         per_arena=dict(panel_kills=pk.tolist(), bot_kills=bk.tolist(), deaths=d.tolist(),
                        avg_score=res["avg"][cand].tolist()),
         lives=lives, seconds=time.time() - t0)
-    out["full_size"] = arenas >= GATE["arenas"] and hours >= GATE["hours"]
-    out["passes"] = bool(out["full_size"] and out["kdr"] >= GATE["kdr"]
-                         and out["deaths_per_hour"] <= GATE["deaths_per_hour"])
     return out
+
+
+def judge(r, field, map_name):
+    """Adds to a result whether it is a full-size run of the confirmed test, and whether it meets that map's numbers."""
+    g = GATE[map_name]
+    r["field"], r["map"] = field, map_name
+    r["full_size"] = bool(field == "hard" and r["arenas"] >= g["arenas"] and r["hours"] >= g["hours"])
+    r["passes"] = bool(r["full_size"] and r["kdr"] >= g["kdr"] and r["deaths_per_hour"] <= g["deaths_per_hour"]
+                       and r["panel_kills_per_hour"] >= g["kills_per_hour"])
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cand", action="append", required=True, help="name=path or name=path@temperature; repeatable")
-    ap.add_argument("--arenas", type=int, default=GATE["arenas"])
-    ap.add_argument("--hours", type=float, default=GATE["hours"], help="game time per match")
+    ap.add_argument("--arenas", type=int, default=None, help="default: the test's size for the map")
+    ap.add_argument("--hours", type=float, default=3.0, help="game time per match")
     ap.add_argument("--seed", type=int, default=20261, help="20261 is for choosing; confirm on a seed never used before")
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--progress", action="store_true", help="print running totals every 10 game minutes")
     ap.add_argument("--out", default=None)
     ap.add_argument("--snap", action="store_true", help="experiment: snap the candidate's aim to nearby targets")
-    ap.add_argument("--field", default="standard", choices=["standard", "hard"], help="hard: no A tanks, two HGXK3 fighters")
-    ap.add_argument("--map", default="goal", choices=["goal", "full"], help="full: 22300 wide, 47 players (not the goal test)")
+    ap.add_argument("--field", default="hard", choices=["standard", "hard"], help="hard: the confirmed field; standard: the first draft")
+    ap.add_argument("--map", default="small", choices=["small", "full"], help="the test needs both")
     args = ap.parse_args()
+    args.arenas = args.arenas or GATE[args.map]["arenas"]
     global PANEL
     if args.field == "hard":
         PANEL = HARD
@@ -215,12 +233,9 @@ def main():
                      args.progress, args.snap)
         rows.append(dict(name=name, path=path, temperature=temp, **r))
         lo, hi = r["kdr_ci90"]
-        if args.map != "goal":
-            r["passes"] = False
-        r["map"] = rows[-1]["map"] = args.map
-        rows[-1]["passes"] = r["passes"]
-        verdict = "not the goal test" if args.map != "goal" else \
-            ("PASSES" if r["passes"] else "does not pass") if r["full_size"] else "too small to judge"
+        judge(rows[-1], args.field, args.map)
+        verdict = ("PASSES" if rows[-1]["passes"] else "does not pass") + f" the {args.map} map" if rows[-1]["full_size"] \
+            else "not a full run of the test"
         print(f"{name:14s} KDR {r['kdr']:.2f} [{lo:.2f}, {hi:.2f}] (with bot kills {r['kdr_all']:.2f}) | "
               f"deaths/h {r['deaths_per_hour']:.2f} | panel kills/h {r['panel_kills_per_hour']:.2f} | "
               f"no death {r['no_death']:.0%} | avg score {r['avg_score']:.0f} | {verdict} | {r['seconds']:.0f}s", flush=True)
