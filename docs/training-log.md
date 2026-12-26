@@ -884,3 +884,7 @@ First g7-A and R2 on a fresh seed (930001). Then three arms of 200M steps from g
 
 Evaluation: `eval_score.py`, seed 5150, 48 arenas. Predicts B gains most, late in the match; C a smaller gain, also late; A a small gain.
 B's critic starts out fitted to another reward, so an early dip is expected.
+
+Correction to "the agent hides" (full-size map, 2026-12-26): that was inferred from the kill count, not seen. In one match watched for 11 minutes, g5-C moved about
+as much as g7-A (160 and 168 units/s), was never at a wall and farmed shapes, a quarter of the time in the central nest. It avoids fighting other agents and it scores slowly,
+but it does not sit still. The corner camping was only measured in the small arena. One match each is too little to say how g7-A scores faster.
