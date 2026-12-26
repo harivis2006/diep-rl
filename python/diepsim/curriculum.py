@@ -40,6 +40,10 @@ SCENARIOS = {
                      arena_size=2500.0, n_shapes=20, max_ticks=25 * 90, rand_level_frac=1.0, rand_level_spread=6),
     "small_ffa": dict(group="small_ffa", learners=7, past=2, bots=1, bot_kind="mixed",
                       arena_size=5000.0, n_shapes=90, max_ticks=25 * 60 * 6, rand_level_frac=0.4),
+    # the goal test's situation: a few learners who start small (and come back small after a death) among
+    # frozen opponents that are always level 45, for longer than the other arenas
+    "outclassed": dict(group="small_ffa", learners=3, past=6, bots=2, bot_kind="mixed", opp_level=45,
+                       arena_size=5000.0, n_shapes=90, max_ticks=25 * 60 * 20, rand_level_frac=0.0),
     "ffa_16": dict(group="full_ffa", learners=11, past=3, bots=2, bot_kind="mixed",
                    arena_size=9000.0, n_shapes=250, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=4096),
     "ffa_32": dict(group="full_ffa", learners=22, past=6, bots=4, bot_kind="mixed",
@@ -69,6 +73,11 @@ PHASES = {
         about="Same arenas as C, but the policy now picks its own stat points and tank upgrades.",
         mix={"small_ffa": 0.50, "ffa_16": 0.10, "ffa_32": 0.10, "ffa_48": 0.10,
              "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.10}, scripted_builds=0,
+        gate="last phase of the original curriculum (advance by hand)"),
+    "E-goal": dict(
+        about="Built around the goal test: half the learners are small tanks among level-45 opponents.",
+        mix={"outclassed": 0.50, "small_ffa": 0.15, "ffa_16": 0.10, "ffa_32": 0.05, "ffa_48": 0.05,
+             "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)
@@ -77,7 +86,7 @@ PHASE_ORDER = list(PHASES)
 def scenario_config(name, scripted_builds=1, frameskip=4):
     """Simulator settings for one arena of this type (keyword arguments for VecEnv)."""
     sc = SCENARIOS[name]
-    cfg = {k: v for k, v in sc.items() if k not in ("group", "learners", "past", "bots")}
+    cfg = {k: v for k, v in sc.items() if k not in ("group", "learners", "past", "bots", "opp_level")}
     cfg.update(REWARD)
     cfg.update(n_agents=sc["learners"] + sc["past"], n_bots=sc["bots"], frameskip=frameskip,
                scripted_builds=scripted_builds)
@@ -122,7 +131,7 @@ class MultiEnv:
             na = env.n_agents
             env.set_groups([0] * sc["learners"] + [1] * sc["past"])
             if sc["group"] in ("small_ffa", "full_ffa"):     # duels keep their matched levels
-                env.set_opponent_level(opp_min_level)
+                env.set_opponent_level(sc.get("opp_level", opp_min_level))
             for a in range(n_arenas):
                 base = row + a * na
                 learner.extend(range(base, base + sc["learners"]))

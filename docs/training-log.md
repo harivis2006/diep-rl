@@ -543,3 +543,53 @@ steps with the learning rate falling to 0 (`experiments/round2.sh`). The target 
   and also paid for bots.
 - **g2-L** free-for-all arenas four times longer (24 and 40 minutes). Many deaths come after the first 20
   minutes, beyond anything training has shown. Predicts fewer of those.
+
+### Goal round 2: results, and a correction to round 1
+
+On a second seed (777001, hard field) **g1-O did not beat its starting point**: KDR 4.99 [3.04, 9.65] and
+0.79 deaths/h, against 6.99 [4.91, 10.79] and 0.80 for HGXK3. The 64-arena test is too noisy to rank
+agents: most deaths come in streaks, so a few arenas decide the result. Round 1's ranking should not
+have been read as a win from one seed.
+
+Round 2 on seed 20261, 64 arenas:
+
+| Arm (from g1-O) | KDR | Deaths/h | Agent kills/h |
+|---|---|---|---|
+| g2-C control | 3.70 [2.34, 6.45] | 1.01 | 3.7 |
+| g2-D death cost 1.0 | 3.24 [2.24, 4.94] | 0.94 | 3.1 |
+| g2-K kill reward, agents only | 3.77 [2.73, 5.49] | 1.11 | 4.2 |
+| g2-L arenas 4× longer | 2.52 [1.77, 3.93] | 1.44 | 3.6 |
+
+None helped, and none of the predictions held.
+
+**Comparison test from now on:** the same test with 256 arenas, seed 5150 (about 36 minutes for four agents
+at once). The 64-arena gate stays as proposed.
+
+| Agent, 256 arenas, seed 5150 | KDR | Deaths/h | Agent kills/h | Never died |
+|---|---|---|---|---|
+| HGXK3 | 6.25 [5.23, 7.57] | 0.79 | 4.9 | 39% |
+| HGXK3, aim snapped to targets | 6.90 [5.82, 8.31] | 0.72 | 5.0 | 41% |
+| **g1-O** | **7.30 [5.86, 9.41]** | **0.59** | 4.3 | 48% |
+| g2-C | 3.36 [2.79, 4.14] | 1.02 | 3.4 | 39% |
+
+- g1-O has a quarter fewer deaths than HGXK3 here and fewer kills. The KDR intervals overlap: a small gain
+  at best. Another 150M steps of the same training (g2-C) made it clearly worse.
+- **Exact aim is not the bottleneck.** The simulator now has aim-at-target actions (nearest 4 tanks,
+  led; nearest 4 shapes). In a test shootout they gave 179 kills against 154 for the nearest of the 32
+  directions. Snapping HGXK3's aim to targets without training moved the KDR within the noise.
+- **Death streaks are the bottleneck.** HGXK3's 603 deaths are 235 separate events; the rest are deaths
+  within 2 minutes of coming back, up to 23 in a row. One death per event would give a KDR near 16, and g1-O near 17.
+
+### Goal round 3: plan (written before running)
+
+In training, 7 of 10 tanks in a small free-for-all are learners, so a tank that comes back small mostly
+meets its own kind. In the test it meets eight mature opponents. New arena type `outclassed`: 3
+learners who start at level 1 and come back by the game's rule, 6 frozen opponents always at level 45, 2 bots,
+20 minutes. New phase `E-goal` gives it half the learners. Always-present opponents are `large`, R1, H annealed
+and HGXK; the last three are not in the test field. From g1-O, 150M steps, learning rate falling to 0; g2-C is the
+control (`experiments/round3.sh`):
+
+- **g3-W** the new phase. Predicts much shorter death streaks.
+- **g3-WD** the same with a fixed death cost of 1.0, because each death in a streak costs a small tank
+  almost nothing now. Predicts the fewest deaths.
+- **g3-WA** the same as g3-W with the aim-at-target actions opened. Predicts more kills than g3-W.
