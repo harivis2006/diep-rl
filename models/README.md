@@ -8,5 +8,7 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `large.pt` | `runs/large` | Large network (1.3M parameters) distilled from branch A, then self-play: the strongest duellist, a weaker FFA scorer |
 | `R2.pt` | `runs/reward-R2` (1B steps) | Large network trained without a kill reward: the FFA-score baseline |
 | `HGX-anneal.pt` | `runs/r4-HGXanneal` | Current best for score and survival: R2 + holding reward, γ 0.999, aggressive opponents in the pool, learning rate annealed to 0 |
+| `HGX-cap.pt` | `HGX-anneal.pt` with `kill_cap` 2.0 | Same weights; the kills-this-life input is cut off at 20 kills, so it keeps playing well in lives of hours |
+| `HGXK3-cap.pt` | `runs/r4-HGXK3anneal` with `kill_cap` 2.0 | Best on the goal test so far: HGX + kickstarting to `large` in duels (λ 0.3), annealed |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.

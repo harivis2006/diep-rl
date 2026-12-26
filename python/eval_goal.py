@@ -52,9 +52,9 @@ TPS = 25
 GATE = dict(kdr=20.0, deaths_per_hour=0.5, arenas=64, hours=3.0)
 
 
-# A field without the easy tank (A) and with the best fighter so far, HGXK3. Not in git yet: its file is
-# checked for the capped kills input only. Proposed on 2026-12-26 as the harder version of the test.
-HARD = PANEL[1:] + [("HGXK3", "models/HGXK3-cap.pt", 2, None)]
+# A field without the easy tank (A) and with the best fighter so far, HGXK3.
+# Proposed on 2026-12-26 as the harder version of the test.
+HARD = PANEL[1:] + [("HGXK3", "models/HGXK3-cap.pt", 2, "c834d0a8742082152c5d690639251371f1f4b9d3f5696f0a9b379e77163dea19")]
 
 
 def panel_policies(device):
@@ -62,7 +62,7 @@ def panel_policies(device):
     for name, path, _, sha in PANEL:
         path = os.path.join(ROOT, path)
         with open(path, "rb") as f:
-            if sha and hashlib.sha256(f.read()).hexdigest() != sha:
+            if hashlib.sha256(f.read()).hexdigest() != sha:
                 raise SystemExit(f"{path} is not the frozen panel file for {name}")
         pol = load_policy(path, device)
         pol.kill_cap.fill_(PANEL_KILL_CAP)
