@@ -81,6 +81,10 @@ def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progres
     kind = np.concatenate([assign, np.tile(len(PANEL) + 1 + np.arange(len(BOTS)), (arenas, 1))], 1)
     per_hour = int(3600 * TPS / ARENA["frameskip"])
     marks = []                                           # running totals at the end of every hour
+    rows = np.arange(arenas) * assign.shape[1] + slot    # the candidate's rows in the flat agent buffers
+    lives = []                                           # [arena, minute of death, minutes lived, killer] per death
+    born = np.zeros(arenas)
+    credit = np.zeros((arenas, assign.shape[1] + len(BOTS)), int)
     t0 = time.time()
 
     def snapshot(env):
@@ -99,6 +103,14 @@ def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progres
     last = int(hours * 60 * 60 * TPS / ARENA["frameskip"]) - 1
 
     def on_step(s, env):
+        for i in np.nonzero(env.terminals[rows])[0]:
+            now = env.kill_matrix(i)[:, slot[i]]
+            who = np.nonzero(now > credit[i])[0]
+            credit[i] = now
+            t = (s + 1) * ARENA["frameskip"] / TPS / 60
+            lives.append([int(i), round(t, 2), round(t - born[i], 2),
+                          victims[kind[i][who[0]] - 1] if len(who) else "shapes or uncredited"])
+            born[i] = t
         if (s + 1) % per_hour == 0 or s == last:
             marks.append(snapshot(env))
         if progress and (s + 1) % (per_hour // 6) == 0:
@@ -130,7 +142,7 @@ def evaluate(pol, panel, arenas, hours, seed, threads, device, temp=1.0, progres
                          for m in marks],
         per_arena=dict(panel_kills=pk.tolist(), bot_kills=bk.tolist(), deaths=d.tolist(),
                        avg_score=res["avg"][cand].tolist()),
-        seconds=time.time() - t0)
+        lives=lives, seconds=time.time() - t0)
     out["full_size"] = arenas >= GATE["arenas"] and hours >= GATE["hours"]
     out["passes"] = bool(out["full_size"] and out["kdr"] >= GATE["kdr"]
                          and out["deaths_per_hour"] <= GATE["deaths_per_hour"])
