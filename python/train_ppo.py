@@ -167,6 +167,10 @@ def main():
                                                          "pulled towards (KL loss) in the arena groups of --kick-groups")
     ap.add_argument("--kick-coef", type=float, default=0.1, help="weight of the kickstarting KL loss")
     ap.add_argument("--kick-groups", default="duel", help="comma-separated arena groups the kickstarting loss applies to")
+    ap.add_argument("--kick-skip", default="", help="comma-separated action heads left out of the kickstarting loss, "
+                                                    "e.g. aim (a teacher without the aim-at-target actions would unteach them)")
+    ap.add_argument("--open-aim", type=float, default=0.0, help="start a checkpoint that has never used the aim-at-target "
+                                                              "actions with about this total probability on them")
     ap.add_argument("--pool-resample", type=int, default=1_000_000, help="steps between re-picking the active past selves")
     ap.add_argument("--no-auto-advance", action="store_true", help="never change phase without control.json")
     ap.add_argument("--min-phase-steps", type=int, default=5_000_000, help="steps a phase must run before its gate can pass")
@@ -253,11 +257,21 @@ def main():
         return env, N, b
 
     env, N, buf = open_phase(phase, "resumed" if args.resume else "start")
+    if args.open_aim > 0:
+        nd = ds.N_AIM_DIRS
+        with torch.no_grad():
+            lg, _ = policy(torch.from_numpy(env.obs[env.learner_rows][:4096]).to(dev))
+            level = torch.logsumexp(lg[1][:, :nd].float(), -1).mean()
+            policy.heads[1].weight[nd:] = 0
+            policy.heads[1].bias[nd:] = level + float(np.log(args.open_aim / (1 - args.open_aim) / (ds.ACTION_DIMS[1] - nd)))
+            p = torch.softmax(policy(torch.from_numpy(env.obs[env.learner_rows][:4096]).to(dev))[0][1].float(), -1)
+        print(f"aim-at-target actions opened: {float(p[:, nd:].sum(-1).mean()):.3f} of the probability")
     print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
 
     teacher = load_policy(args.kick_teacher, dev) if args.kick_teacher else None
     kick_groups = set(args.kick_groups.split(","))
+    kick_skip = set(filter(None, args.kick_skip.split(",")))
 
     def kick_rows():
         """Per learning tank: 1 if its arena group gets the kickstarting loss (in rollout-buffer order)."""
@@ -369,7 +383,7 @@ def main():
                             tl = masked_logits([l.float() for l in tl], fm[sel])
                             sl = masked_logits([l.float() for l in sl], fm[sel])
                             kl = sum((torch.softmax(t_, -1) * (torch.log_softmax(t_, -1) - torch.log_softmax(s_, -1))).sum(-1)
-                                     for t_, s_ in zip(tl, sl)).mean()
+                                     for h, t_, s_ in zip(ds.HEAD_NAMES, tl, sl) if h not in kick_skip).mean()
                             loss = loss + args.kick_coef * kl * len(sel) / len(idx)
                             kicks.append(float(kl))
                     opt.zero_grad()
@@ -453,6 +467,8 @@ def main():
                         bg = env.beh_by_group[g][who]
                         if bg["life_ticks"] > 0:
                             m[f"arena_{g}/score_from_shapes_per_min.{tag}"] = bg["gain_shapes"] / bg["life_ticks"] * 1500
+                with torch.no_grad():
+                    m["behaviour/aim_at_target_share.agent"] = float((fa[:, 1] >= ds.N_AIM_DIRS).float().mean())
                 for hname, he in zip(ds.HEAD_NAMES, head_ent):
                     m[f"entropy/by_head.{hname}"] = he
                 for who, tag in (("agents", "agent"), ("opponents", "past self"), ("bots", "scripted bot")):
