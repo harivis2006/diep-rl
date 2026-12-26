@@ -79,6 +79,11 @@ PHASES = {
         mix={"outclassed": 0.50, "small_ffa": 0.15, "ffa_16": 0.10, "ffa_32": 0.05, "ffa_48": 0.05,
              "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
+    "F-fullmap": dict(
+        about="Mostly full-size maps, so the agent has to go and find its fights.",
+        mix={"ffa_48": 0.45, "ffa_32": 0.10, "ffa_16": 0.10, "outclassed": 0.15, "small_ffa": 0.05,
+             "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.05}, scripted_builds=0,
+        gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)
 

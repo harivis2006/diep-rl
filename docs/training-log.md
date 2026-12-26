@@ -790,3 +790,42 @@ g5-C blue, victim red):
 11 seats for each of the four hard-field agents, hunter, farmer), 48 arenas × 3 h, seed 920001, for g5-C and HGXK3-cap
 (`experiments/fullmap.sh`, after round 6). Predicts fewer kills per hour, since a corner sees less traffic, and a KDR well
 below 37 for g5-C but still above HGXK3-cap.
+
+### Goal round 6: results (hard field, seed 5150, 256 arenas, temperature 1)
+
+| Agent | KDR | Deaths/h | Agent kills/h | Never died | Score | large | R2 | HGX | HGXK3-cap |
+|---|---|---|---|---|---|---|---|---|---|
+| g5-C (start) | 39.20 [30.52, 51.93] | 0.23 | 9.14 | 70% | 478k | 38 | 103 | 12.2 | 7.8 |
+| g6-A control | 42.80 [35.20, 52.23] | 0.23 | 9.70 | 62% | 462k | 38 | 190 | 10.6 | 8.7 |
+| g6-B 8 minibatches | 35.95 [27.28, 49.70] | 0.24 | 8.75 | 70% | 464k | 43 | 95 | 8.8 | 7.4 |
+| g6-C opponents level 45 | 38.12 [30.03, 50.48] | 0.24 | 9.13 | 70% | 483k | 32 | 150 | 10.7 | 9.2 |
+
+No arm differs from g5-C beyond the noise. Neither prediction held. This recipe has levelled off, so g5-C stays the best.
+
+### Full-size map: results. The agent hides
+
+22,300 wide, 47 players, 48 arenas × 3 h, seed 920001 (not the goal test):
+
+| Agent | Agent kills | Deaths | Agent kills/h | Deaths/h | Bot kills/h | Score |
+|---|---|---|---|---|---|---|
+| g5-C | 8 | 1 | 0.06 | 0.007 | 11.5 | 171k |
+| HGXK3-cap | 10 | 11 | 0.07 | 0.08 | 14.0 | 171k |
+
+- **The goal-test result does not carry over.** On the real map size g5-C almost never dies and almost never fights: one
+  kill of another agent every 18 hours. A KDR from 8 kills and 1 death means nothing. In the small arena opponents come to its corner; here they do not.
+- Its score is also below the opponents', except HGXK3-cap (171k against 165k to 324k).
+- So the small-arena test alone would accept an agent that only defends. A full-size-map condition with a minimum number of
+  kills per hour is proposed to the user as an addition; the small-arena numbers are unchanged.
+
+### Goal round 7: plan (written before running)
+
+Hypothesis: the agent hides because nothing pays it to hunt. A kill has been worth at most 0.25, about 4 seconds of the holding reward
+at 100k score, and only 5% of learners train on full-size maps. Three arms of 200M steps from g5-C, with its settings and a new phase
+`F-fullmap` (45% of learners on full-size maps; `experiments/round7.sh`):
+
+- **g7-A** full-size maps only, no kill reward.
+- **g7-B** plus a kill reward of 1.0 for agents, not bots (capped at what dying would cost, as always).
+- **g7-C** plus the same kill reward and a fifth of the holding reward (0.002).
+
+Evaluation: goal test (seed 5150, 256 arenas) and the full map (seed 920001, 48 arenas), temperature 1. Predicts A changes little, B hunts more,
+C most, with more deaths in both. The question is whether kills rise faster than deaths.
