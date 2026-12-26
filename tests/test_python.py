@@ -33,6 +33,20 @@ def main():
     print("ok threads give identical results")
     env4.close()
 
+    env.reset(seed=6)
+    a = np.zeros((env.num_agents, ds.N_HEADS), np.int32)
+    a[:, 3] = 1
+    for _ in range(3000):
+        env.step(a)
+    kills = 0
+    for i in range(env.n_envs):
+        km, (_, pl) = env.kill_matrix(i), env.export_state(i)
+        assert (km.sum(1) == pl[:, ds.PL_COLS.index("kills_total")]).all(), "kill matrix rows must add up to kills"
+        assert (km.sum(0) <= pl[:, ds.PL_COLS.index("deaths_total")]).all(), "no more credited kills than deaths"
+        kills += km.sum()
+    assert kills > 0
+    print(f"ok kill matrix ({kills} kills)")
+
     log = env.log()
     print("ok log agents", {k: round(v, 2) for k, v in log["agents"].items()})
     print("ok log bots  ", {k: round(v, 2) for k, v in log["bots"].items()})

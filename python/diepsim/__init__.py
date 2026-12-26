@@ -80,6 +80,7 @@ def _load():
     lib.vec_env_info.argtypes = [P, I, P]
     lib.vec_export_state.argtypes = [P, I, P, I, P]
     lib.vec_export_state.restype = I
+    lib.vec_kill_matrix.argtypes = [P, I, P]
     lib.vec_player_last_dmg_tick.argtypes = [P, I, I]
     lib.vec_set_manual.argtypes = [P, I, I, I]
     lib.vec_set_input.argtypes = [P, I, I, Fl, Fl, Fl, Fl, I, I]
@@ -316,6 +317,13 @@ class VecEnv:
         n = _lib.vec_export_state(self._ptr, i, self._ent_buf.ctypes.data, cap, self._pl_buf.ctypes.data)
         npl = self.config.n_agents + self.config.n_bots
         return self._ent_buf[:n], self._pl_buf[:npl]
+
+    def kill_matrix(self, i=0):
+        """[killer, victim] kill counts between the players of arena i since it was reset."""
+        npl = self.config.n_agents + self.config.n_bots
+        out = np.zeros((npl, npl), dtype=np.int32)
+        _lib.vec_kill_matrix(self._ptr, i, out.ctypes.data)
+        return out
 
     def last_dmg_tick(self, pi, i=0):
         return _lib.vec_player_last_dmg_tick(self._ptr, i, pi)

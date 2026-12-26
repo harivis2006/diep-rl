@@ -34,8 +34,11 @@ PANEL = [("A", "runs/branch-A/policy.pt", 3), ("large", "runs/large/policy.pt", 
 FFA = dict(arena_size=5000.0, n_shapes=90, n_bots=2, bot_kind="mixed", frameskip=4, rand_level_frac=0.0)
 
 
-def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every=25, temps=None):
-    """Run every arena; returns per-tank arrays: who, avg score, best score, deaths, kills."""
+def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every=25, temps=None,
+         on_step=None):
+    """Run every arena; returns per-tank arrays: who, avg score, best score, deaths, kills.
+
+    on_step(s, env), if given, is called after every decision step s (0-based), to watch a match."""
     assignment = np.asarray(assignment)
     n_envs, n_agents = assignment.shape
     env = VecEnv(n_envs=n_envs, threads=threads, seed=seed, **dict(cfg, n_agents=n_agents, max_ticks=0))
@@ -74,6 +77,8 @@ def play(policies, assignment, cfg, seed, minutes, threads, device, sample_every
                 sums[i] += sc
                 best[i] = np.maximum(best[i], sc)
             n += 1
+        if on_step:
+            on_step(s, env)
     deaths = np.zeros((n_envs, n_agents))
     kills = np.zeros((n_envs, n_agents))
     for i in range(n_envs):

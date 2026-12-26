@@ -335,6 +335,8 @@ typedef struct {
     DiepLog log, opp_log, bot_log;
     DiepBeh beh, opp_beh, bot_beh;
     uint8_t group[MAX_PLAYERS];
+    /* who killed whom since the arena was reset: [killer][victim] (statistics only, never read by the game) */
+    int kill_matrix[MAX_PLAYERS][MAX_PLAYERS];
     /* agent buffers (owned by caller) */
     float *obs;
     int32_t *actions;
@@ -1450,6 +1452,7 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
             if (victim->kind == K_TANK) {
                 kp->kills++;
                 kp->kills_total++;
+                e->kill_matrix[killer->player][victim->player]++;
                 kp->gain_kills += bounty;
                 if (e->cfg.log_reward) kp->r_acc += fminf(e->cfg.w_kill, death_cost(e, kp));
                 else kp->r_acc += e->cfg.w_kill;
@@ -1963,6 +1966,7 @@ static void diep_reset(Env *e, uint64_t seed) {
         e->base_level = lo + (int)(rng_f(&e->rng) * (hi - lo + 1));
     }
     memset(e->players, 0, sizeof e->players);
+    memset(e->kill_matrix, 0, sizeof e->kill_matrix);
     e->n_players = e->cfg.n_agents + e->cfg.n_bots;
     for (int pi = 0; pi < e->n_players; pi++) {
         Player *p = &e->players[pi];

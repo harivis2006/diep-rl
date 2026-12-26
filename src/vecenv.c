@@ -272,6 +272,13 @@ int vec_export_state(VecEnv *v, int i, float *ents, int max_ents, float *players
     return n;
 }
 
+/* Kills since arena i was reset, n_players * n_players ints: out[killer * n_players + victim]. */
+void vec_kill_matrix(VecEnv *v, int i, int *out) {
+    const Env *e = &v->envs[i];
+    for (int k = 0; k < e->n_players; k++)
+        for (int d = 0; d < e->n_players; d++) *out++ = e->kill_matrix[k][d];
+}
+
 /* last damage tick of a player's body, for the regen-boost observation feature */
 int vec_player_last_dmg_tick(VecEnv *v, int i, int pi) {
     Env *e = &v->envs[i];
