@@ -722,3 +722,37 @@ round 4 pick at temperature 0 (g4-E) also gets a fresh seed, 910333, next to g4-
 
 Predicts B gains most against HGX and HGXK3-cap (6.8 and 5.4 now), and A a little overall. If A falls below g4-E, more
 steps of this recipe are not the way.
+
+### Goal round 5: results (hard field, seed 5150, 256 arenas; selection seed)
+
+| Agent | Temp. | KDR | Deaths/h | Agent kills/h | Never died | Score | large | R2 | HGX | HGXK3-cap |
+|---|---|---|---|---|---|---|---|---|---|---|
+| g4-E (start) | 1 | 29.23 [23.21, 37.92] | 0.36 | 10.39 | 60% | 453k | 36 | 87 | 6.8 | 5.4 |
+| g5-A same recipe | 1 | 30.90 [24.21, 40.12] | 0.31 | 9.45 | 66% | 465k | 30 | 99 | 7.8 | 8.1 |
+| g5-A | 0 | 27.95 [21.42, 37.97] | 0.35 | 9.75 | 66% | 419k | 25 | 105 | 7.8 | 6.3 |
+| g5-B stronger fixed opponents | 1 | 17.41 [14.68, 20.94] | 0.55 | 9.59 | 37% | 355k | 21 | 48 | 3.3 | 6.7 |
+| g5-B | 0 | 15.95 [13.51, 18.90] | 0.64 | 10.24 | 30% | 300k | 18 | 52 | 4.2 | 4.1 |
+| **g5-C half the minibatches** | 1 | **39.20 [30.52, 51.93]** | 0.23 | 9.14 | 70% | 478k | 38 | 103 | 12.2 | 7.8 |
+| g5-C | 0 | 39.74 [32.34, 50.22] | 0.25 | 9.99 | 63% | 443k | 44 | 113 | 9.3 | 7.6 |
+
+(The last four columns are kills per death against that opponent.)
+
+- **Twice the data per update (g5-C) is the best arm**, mostly by dying less. Its interval overlaps g5-A's, so this needs
+  the fresh seeds. It also changed the number of updates (half as many), so "less noise" and "fewer steps" are not separated.
+- **The prediction for B was wrong.** Stronger fixed opponents made it worse, against HGX most of all (3.3 from 6.8).
+  Note that B also dropped R1 and H-anneal from the pool, so the cause may be the lost variety.
+- A is about level with g4-E: more of the same recipe gives little.
+- Against the two strongest opponents the best is still about 8 to 12 to 1, well below 20.
+
+### Goal round 6: plan (written before running)
+
+First the confirmation of g5-C. Fixed now, before any of it runs: temperature 1, seeds 20261 and 910334 (64 arenas each,
+the proposed rule), and 910335 (256 arenas). 20261 has been used on earlier candidates; 910334 and 910335 never.
+
+Then three arms of 200M steps from g5-C, all with g5-C's settings and pool (`experiments/round6.sh`):
+
+- **g6-A** control: the same again (16 minibatches).
+- **g6-B** 8 minibatches: twice the data per update again.
+- **g6-C** past selves in free-for-all arenas always at level 45 (`--opp-min-level 45`, was 30), to train against grown tanks.
+
+Predicts B above A if noise is the limit; C better against HGX and HGXK3-cap. Evaluation: temperature 1, seed 5150, 256 arenas.
