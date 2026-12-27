@@ -991,3 +991,38 @@ Fresh seed 930004: g9-C 487k [448k, 524k], g10-C 471k [430k, 510k]. So g10-C was
 
 Next, before planning round 12: g11-A and g11-B on fresh seed 930005, and g11-C on every tank (`python/eval_builds.py`: all seats play it with random
 scripted builds, points per hour at level 45 by tank).
+
+### Farming speed by tank: the Sprayer was the wrong build
+
+`eval_builds.py`: g11-C (trained on random scripted builds) in all 45 seats, 48 arenas × 40 min, seed 5150. Points per hour at level 45. Tanks with at least 15 hours of play:
+
+| Tank | Points/h | Deaths/h | | Tank | Points/h | Deaths/h |
+|---|---|---|---|---|---|---|
+| **Octo Tank** | **549k [523k, 573k]** | 0.05 | | Skimmer | 244k | 0.14 |
+| Triple Twin | 393k [373k, 412k] | 0.07 | | Streamliner | 214k | 0.39 |
+| Spread Shot | 390k [372k, 408k] | 0.31 | | Gunner Trapper | 209k | 0.10 |
+| Penta Shot | 369k [355k, 382k] | 0.08 | | Predator | 198k | 0.88 |
+| Auto 5 | 367k [350k, 384k] | 0.29 | | Ranger | 172k | 0.72 |
+| Auto Gunner | 292k [282k, 300k] | 0.17 | | Stalker | 162k | 0.91 |
+| Fighter | 275k | 1.11 | | Battleship | 157k | 3.41 |
+| Auto 3 | 274k | 0.41 | | Auto Trapper, Rocketeer, Hybrid, Annihilator | 138k to 154k | 0.0 to 0.8 |
+| Triplet | 259k | 0.03 | | Tri-Trapper, Mega Trapper | 80k to 85k | 0.2 to 0.5 |
+| **Sprayer** | **246k [236k, 255k]** | 0.07 | | | | |
+
+- **The Octo Tank farms 2.2 times as fast as the Sprayer,** which every agent of this line has chosen since December. Tanks that fire all around or in a wide
+  fan lead the list: farming rewards hitting many shapes at once.
+- Limits: this ranks tanks as g11-C drives them, for farming, against copies of itself. Drone tanks (Overlord, Necromancer, Manager) had almost no time at level 45 and died
+  a lot, so they show that it can't drive them, not that they are bad. It says nothing about fights between players.
+
+Fresh seed 930005: g11-B 551k [512k, 586k], g11-A 489k [453k, 524k]. g11-B, with the entropy bonus, is the best agent so far: 547k over two seeds.
+
+### Score round 12: plan (written before running)
+
+A new switch, `--open-upgrades 1`, resets only the stat and tank-upgrade choices to even odds; everything else is kept. Phase `G-score`, 200M steps, 16 minibatches, death cost 30
+(`experiments/round12.sh`):
+
+- **g12-A** from g11-C (drives every tank), choices reset, entropy bonus 0.003.
+- **g12-B** from g11-B (best agent, but only knows the Sprayer), choices reset, entropy bonus 0.003.
+- **g12-C** as A with an entropy bonus of 0.01, in case A settles too early.
+
+Evaluation: seed 5150. Predicts A and C settle on the Octo Tank and go well past 550k; B lags behind because it must learn to drive it.

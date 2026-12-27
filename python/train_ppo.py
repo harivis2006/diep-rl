@@ -171,6 +171,8 @@ def main():
                                                     "e.g. aim (a teacher without the aim-at-target actions would unteach them)")
     ap.add_argument("--open-aim", type=float, default=0.0, help="start a checkpoint that has never used the aim-at-target "
                                                               "actions with about this total probability on them")
+    ap.add_argument("--open-upgrades", type=int, default=0, help="1: with --init-from, reset the stat and tank-upgrade choices to "
+                                                                 "even odds, so a policy that settled on one build tries the others")
     ap.add_argument("--reward-scale", type=float, default=0.0, help="divide rewards by this fixed number instead of a "
                                                                   "running estimate that starts too small (0 = estimate). Set it to the "
                                                                   "last ppo/reward_scale of the run --init-from came from")
@@ -269,6 +271,13 @@ def main():
             policy.heads[1].bias[nd:] = level + float(np.log(args.open_aim / (1 - args.open_aim) / (ds.ACTION_DIMS[1] - nd)))
             p = torch.softmax(policy(torch.from_numpy(env.obs[env.learner_rows][:4096]).to(dev))[0][1].float(), -1)
         print(f"aim-at-target actions opened: {float(p[:, nd:].sum(-1).mean()):.3f} of the probability")
+    if args.open_upgrades:
+        with torch.no_grad():
+            for name in ("stat", "upgrade"):
+                h = policy.heads[ds.HEAD_NAMES.index(name)]
+                h.weight.zero_()
+                h.bias.zero_()
+        print("stat and tank-upgrade choices reset to even odds")
     print(f"{n_params:,} params, device {dev}")
     ret_rms, ret_acc = RunningStd(), np.zeros(N)
 

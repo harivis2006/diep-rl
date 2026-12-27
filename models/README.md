@@ -16,6 +16,7 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g5-C.pt` | `runs/g5-C` | g4-E + 200M steps with half the minibatches (16). Hard goal field, 256 arenas, selection seed 5150: KDR 39.2, 0.23 deaths/h; confirmed on 20261 (28.3, 0.30), 910334 (49.1, 0.18) and 910335 (37.7, 0.23, 256 arenas). Best so far |
 | `g7-A.pt` | `runs/g7-A` | g5-C + 200M steps mostly on full-size maps (phase F-fullmap), no kill reward. 282k net points/h on `eval_score.py`, seed 5150 (R2: 223k); fresh seed 930001: 264k (R2: 216k) |
 | `g8-B.pt` | `runs/g8-B` | g7-A + 200M steps paid per point (`log_reward=0,w_score=0.001,w_death=5`). 411k net points/h, seed 5150; fresh seed 930002: 402k |
-| `g9-C.pt` | `runs/g9-C` | g8-B + 200M steps of only full-density free-for-alls (phase G-score). **Fastest scorer so far:** 491k net points/h, seed 5150. **Passes the score test:** 470k (seed 20261) and 483k (seed 930003) |
+| `g9-C.pt` | `runs/g9-C` | g8-B + 200M steps of only full-density free-for-alls (phase G-score). 491k net points/h, seed 5150. **Passes the score test:** 470k (seed 20261) and 483k (seed 930003) |
+| `g11-B.pt` | `runs/g11-B` | g9-C + 200M steps with death cost 30 (g10-C) + 200M with an entropy bonus of 0.003. **Fastest scorer so far:** 543k net points/h (seed 5150), 551k (fresh seed 930005). Drives a Sprayer |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.
