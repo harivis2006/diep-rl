@@ -6,7 +6,8 @@ Reinforcement learning for classic diep.io free-for-all, trained in our own simu
 
 **Gain score as fast as possible in full-size free-for-all matches** (the user, 2026-12-26 22:21 UTC): an active agent that farms points quickly and
 does not hide. Not dying and killing other agents matter only as far as they help score. "Real FFA" means realistic matches in the simulator, never
-the live game. The score test is `python/eval_score.py` (22,300-wide map, 47 players); its pass numbers still need the user's confirmation.
+the live game. **The score test (confirmed by the user on 2026-12-27, frozen):** `python/eval_score.py`, at least 450,000 net points per hour (points lost by dying are
+subtracted) over 48 one-hour matches from level 1 on the 22,300-wide map with 47 players, on seed 20261 and again on a fresh seed. `tests/test_python.py` guards it.
 
 The kill/death goal and its test below were the target until then. They are kept as a record and as a side measure.
 

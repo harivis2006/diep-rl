@@ -99,6 +99,16 @@ def goal_test_is_frozen():
         assert r["passes"] == want, (change, field, where)
     print("ok goal test frozen")
 
+    # the main goal test, confirmed on 2026-12-27; it uses the field and the full-size map checked above
+    import eval_score as sc
+    assert sc.GATE == dict(net_per_hour=450_000.0, arenas=48, minutes=60.0)
+    for net, arenas, minutes, want in [(450_000, 48, 60, True), (449_999, 48, 60, False), (500_000, 47, 60, False),
+                                       (500_000, 48, 30, False)]:
+        r = dict(net_per_hour=net, arenas=arenas, minutes=minutes)
+        sc.judge(r)
+        assert r["passes"] == want, (net, arenas, minutes)
+    print("ok score test frozen")
+
 
 if __name__ == "__main__":
     main()

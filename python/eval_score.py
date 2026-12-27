@@ -9,6 +9,10 @@ agents and scripted bots of eval_goal.py. Everybody starts the match as a new le
   gross/h   points gained per hour, deaths ignored
   avg       time-averaged leaderboard score
   kills %   share of the gained points that came from kills (sampled every 4 seconds, so approximate)
+
+THIS IS THE MAIN GOAL TEST, confirmed by the user on 2026-12-27 and frozen: at least 450,000 net points per
+hour over 48 one-hour matches, on seed 20261 and again on a seed never used before. The opponents, the map,
+the match length, the counting and the pass mark do not change without the user's approval.
 """
 import argparse
 import json
@@ -24,6 +28,7 @@ from diepsim.policy import load_policy
 from eval_ffa import play
 
 C = {c: i for i, c in enumerate(PL_COLS)}
+GATE = dict(net_per_hour=450_000.0, arenas=48, minutes=60.0)
 
 
 def evaluate(pol, panel, arena, arenas, minutes, seed, threads, device, temp=1.0):
@@ -71,11 +76,17 @@ def evaluate(pol, panel, arena, arenas, minutes, seed, threads, device, temp=1.0
     return out
 
 
+def judge(r):
+    """Adds to a result whether it is a full-size run of the test and whether it meets the pass mark."""
+    r["full_size"] = bool(r["arenas"] >= GATE["arenas"] and r["minutes"] == GATE["minutes"])
+    r["passes"] = bool(r["full_size"] and r["net_per_hour"] >= GATE["net_per_hour"])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cand", action="append", required=True, help="name=path or name=path@temperature; repeatable")
-    ap.add_argument("--arenas", type=int, default=48)
-    ap.add_argument("--minutes", type=float, default=60.0)
+    ap.add_argument("--arenas", type=int, default=GATE["arenas"])
+    ap.add_argument("--minutes", type=float, default=GATE["minutes"])
     ap.add_argument("--seed", type=int, default=5150)
     ap.add_argument("--threads", type=int, default=os.cpu_count())
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -89,11 +100,13 @@ def main():
         name, path = spec.split("=", 1)
         path, temp = (path.rsplit("@", 1)[0], float(path.rsplit("@", 1)[1])) if "@" in path else (path, 1.0)
         r = evaluate(load_policy(path, dev), panel, arena, args.arenas, args.minutes, args.seed, args.threads, dev, temp)
+        judge(r)
         rows.append(dict(name=name, path=path, **r))
+        verdict = ("PASSES" if r["passes"] else "does not pass") if r["full_size"] else "not a full run of the test"
         lo, hi = r["net_ci90"]
         print(f"{name:14s} net/h {r['net_per_hour']:,.0f} [{lo:,.0f}, {hi:,.0f}] | gross/h {r['gross_per_hour']:,.0f} | "
               f"avg {r['avg_score']:,.0f} | kills {r['kill_share']:.0%} of points | {r['kills_per_hour']:.1f} kills/h | "
-              f"{r['deaths_per_hour']:.2f} deaths/h | {r['seconds']:.0f}s", flush=True)
+              f"{r['deaths_per_hour']:.2f} deaths/h | {verdict} | {r['seconds']:.0f}s", flush=True)
         if args.out:
             with open(args.out, "w") as f:
                 json.dump(rows, f, indent=1)

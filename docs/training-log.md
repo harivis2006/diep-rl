@@ -888,3 +888,32 @@ B's critic starts out fitted to another reward, so an early dip is expected.
 Correction to "the agent hides" (full-size map, 2026-12-26): that was inferred from the kill count, not seen. In one match watched for 11 minutes, g5-C moved about
 as much as g7-A (160 and 168 units/s), was never at a wall and farmed shapes, a quarter of the time in the central nest. It avoids fighting other agents and it scores slowly,
 but it does not sit still. The corner camping was only measured in the small arena. One match each is too little to say how g7-A scores faster.
+
+### 2026-12-27: the score test is confirmed and frozen
+
+The user chose 450,000 net points per hour at 01:08 UTC: 48 one-hour full-size matches from level 1 with 47 players, on seed 20261 and a fresh seed.
+
+### Score round 8: results (full-size map, 48 arenas × 60 min, seed 5150)
+
+| Agent | Net points/h | Gross points/h | Avg score | Kills/h (all) | Deaths/h |
+|---|---|---|---|---|---|
+| g7-A (start) | 282k [251k, 313k] | 301k | 140k | 16 | 0.10 |
+| g8-A control | 285k [251k, 320k] | 292k | 144k | 16 | 0.06 |
+| **g8-B paid per point** | **411k [374k, 447k]** | 451k | 194k | 19 | 0.27 |
+| g8-C matches 3× longer | 267k [244k, 290k] | 267k | 131k | 17 | 0.00 |
+
+Fresh seed 930001: g7-A 264k [234k, 295k], R2 216k [188k, 243k], so g7-A's lead holds, though the intervals touch.
+
+- **Paying for points directly is the largest gain yet** (+46% on g7-A), as predicted. It dies more often (0.27/h), which costs it 40k points an hour.
+- More of the same (A) and longer matches (C) gave nothing. Neither small gain that was predicted for them appeared.
+
+### Score round 9: plan (written before running)
+
+g8-B on fresh seed 930002, then three arms of 200M steps from g8-B with its reward (`experiments/round9.sh`):
+
+- **g9-A** control: the same again.
+- **g9-B** longer view: γ 0.9995 instead of 0.999 (half the weight at about 220 s of game time instead of 110 s). Should value staying alive and high-value spots more.
+- **g9-C** only free-for-alls at the real density (phase `G-score`: 80% on the full-size map, no duels, no small arenas). Without duels the
+  kickstarting to `large` has nothing to act on.
+
+Evaluation: seed 5150. Predicts C gains most (nearly twice the relevant data), B fewer deaths, A a small gain.

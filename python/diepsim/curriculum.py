@@ -84,6 +84,10 @@ PHASES = {
         mix={"ffa_48": 0.45, "ffa_32": 0.10, "ffa_16": 0.10, "outclassed": 0.15, "small_ffa": 0.05,
              "duel_self": 0.05, "duel_past": 0.03, "duel_bot": 0.02, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
+    "G-score": dict(
+        about="Only free-for-alls at the real density, most of them on the full-size map of the score test.",
+        mix={"ffa_48": 0.80, "ffa_32": 0.15, "farm": 0.05}, scripted_builds=0,
+        gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)
 
