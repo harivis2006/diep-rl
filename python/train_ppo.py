@@ -144,6 +144,7 @@ def main():
                                                            "warm-up of about a minute)")
     ap.add_argument("--reward", default="", help="override reward settings, e.g. log_reward=0,w_score=0.01,w_death=1 "
                                                  "(keys: log_reward, w_score, score_scale, w_death, w_death_base, w_kill, w_hold)")
+    ap.add_argument("--build-target", default="", help="with a scripted-builds phase: the tank every life heads for, by name")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--out", default=None, help="run directory (default runs/<phase>-<time>)")
     ap.add_argument("--name", default=None, help="display name in the monitor")
@@ -191,6 +192,8 @@ def main():
         if k not in cur.REWARD:
             ap.error(f"unknown reward setting {k}")
         cur.REWARD[k] = type(cur.REWARD[k])(float(v))
+    if args.build_target:
+        cur.BUILD_TARGET = ds.TANK_NAMES.index(args.build_target)
     start_step, phase = 0, args.preset
     if args.resume:
         args.out = args.resume

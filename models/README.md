@@ -20,7 +20,8 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g11-B.pt` | `runs/g11-B` | g9-C + 200M steps with death cost 30 (g10-C) + 200M with an entropy bonus of 0.003. 543k net points/h (seed 5150), 551k (fresh seed 930005). Drives a Sprayer |
 | `g12-A.pt` | `runs/g12-A` | g11-C + 200M steps with the build choices reset to even odds (`--open-upgrades 1`). 1,173k net points/h (seed 5150), 1,286k (fresh seed 930006); depends on fast shape replacement, see the training log. Drives an Octo Tank |
 | `g13-C.pt` | `runs/g13-C` | g12-A + 200M steps with γ 0.9995. **Passes the score test:** 1,342k net points/h (seed 20261), 1,255k (fresh seed 930007); 1,326k on 5150. Same limit as g12-A. Drives an Octo Tank |
-| `g15-A.pt` | `runs/g15-A` | g13-C + 200M steps with the hunter h14 among its opponents. **Best agent so far:** 1,314k net points/h (seed 5150), and with 24 hunters in the match it dies a quarter as often as g13-C |
+| `g15-A.pt` | `runs/g15-A` | g13-C + 200M steps with the hunter h14 among its opponents. **Best agent so far:** **passes the score test** with 1,243k net points/h (seed 20261) and 1,315k (fresh seed 930008), and with 24 hunters in the match it dies a quarter as often as g13-C |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
+| `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.

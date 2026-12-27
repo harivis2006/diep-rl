@@ -1187,3 +1187,27 @@ against 212 for g13-C in the same setting without copies. So the supply in the c
 - **h16** a hunter from h14, now against g15-A (phase `H-hunt`).
 
 Evaluation: seed 5150, and 24 h16 hunters in 48 matches for g15-A and both arms. Predicts A returns to the Octo Tank with a similar score, B gains a little, and h16 costs g15-A more lives than h14 does.
+
+### Round 16: results, and the frozen test on g15-A
+
+- **g15-A passes the frozen score test:** 1,243k [1,167k, 1,309k] on seed 20261 with 0.02 deaths/h, and 1,315k [1,271k, 1,351k] on fresh seed 930008 with 0.15 deaths/h. Level with g13-C.
+
+| Agent | Net points/h (seed 5150) | Deaths/h | With 24 h16 hunters (48 matches) | Deaths/h |
+|---|---|---|---|---|
+| **g15-A** (start) | 1,314k [1,280k, 1,342k] | 0.06 | **1,254k [1,183k, 1,320k]** | **0.12** |
+| g16-A (choices reset) | 1,311k [1,268k, 1,347k] | 0.12 | 1,152k [1,070k, 1,230k] | 0.44 |
+| g16-B (3x learning rate, more entropy) | 1,280k [1,242k, 1,309k] | 0.19 | 1,126k [1,037k, 1,216k] | 0.46 |
+
+- **The plateau is real for this recipe:** rounds 13 to 16 all end between 1.14M and 1.34M whatever was changed. g15-A stays the best agent.
+- **h16, trained against g15-A, does it little harm:** 0.12 deaths/h with 24 of them in the match. Prediction wrong; the hunters start every match at level 1 and rarely catch it.
+- g16-A and g16-B die about four times as often as g15-A against h16. h16 hunts in its own way, so resistance to hunters is easily lost.
+
+### Round 17: plan (written before running)
+
+The reset choices keep leading to the Octo Tank, but the ranking behind that came from one policy (g11-C) that drives every tank a little, and drone tanks barely got a fair try. So one specialist per
+tank: from g11-C, 150M steps, every life heads for the same tank (new option `--build-target`; stats still random per life), same reward as before (`experiments/round17.sh`):
+
+- **s17-octo** (control), **s17-ttwin** (Triple Twin), **s17-overlord** (Overlord), **s17-necro** (Necromancer).
+
+Evaluation: `eval_builds.py` with the specialist in all 45 seats, points per hour at level 45, 24 matches of 40 minutes. These numbers compare the four with each other only, not with `eval_score.py`.
+Predicts the Octo Tank stays ahead of the Triple Twin; no firm prediction for the drone tanks. If one beats the Octo control clearly, the next round trains it in the score setting.

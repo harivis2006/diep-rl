@@ -24,6 +24,7 @@ C = {c: i for i, c in enumerate(PL_COLS)}
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--policy", required=True)
+    ap.add_argument("--build-target", default="", help="tank every life heads for, by name (default: a random one per life)")
     ap.add_argument("--arenas", type=int, default=48)
     ap.add_argument("--minutes", type=float, default=40.0)
     ap.add_argument("--seed", type=int, default=5150)
@@ -33,7 +34,8 @@ def main():
     args = ap.parse_args()
     dev = torch.device(args.device)
     n = 45
-    arena = {**goal.ARENA, **goal.FULL_MAP, "scripted_builds": 1}
+    arena = {**goal.ARENA, **goal.FULL_MAP, "scripted_builds": 1,
+             "build_target": TANK_NAMES.index(args.build_target) if args.build_target else -1}
     every = 25                                            # decision steps between samples: 4 seconds
     hours = every * arena["frameskip"] / goal.TPS / 3600
     shape = (args.arenas, len(TANK_NAMES))

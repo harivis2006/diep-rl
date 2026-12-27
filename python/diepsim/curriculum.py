@@ -27,6 +27,8 @@ from .policy import act, masked_logits, policy_from_state_dict
 # and a kill bonus of 0.25 that is never worth more than dying would cost.
 REWARD = dict(log_reward=1, w_score=1.0, score_scale=100.0, w_death=0.25, w_death_base=0.25, w_kill=0.25, w_hold=0.0)  # see docs/reward-tests.md
 
+BUILD_TARGET = -1    # with scripted builds: the tank every life heads for (-1: a random one per life)
+
 # learners / past selves / scripted bots per arena, and the simulator settings.
 SCENARIOS = {
     "farm": dict(group="farm", learners=4, past=0, bots=2, bot_kind="farmer",
@@ -115,7 +117,7 @@ def scenario_config(name, scripted_builds=1, frameskip=4):
     """Simulator settings for one arena of this type (keyword arguments for VecEnv)."""
     sc = SCENARIOS[name]
     cfg = {k: v for k, v in sc.items() if k not in ("group", "learners", "past", "bots", "opp_level")}
-    cfg.update(REWARD)
+    cfg.update(REWARD, build_target=BUILD_TARGET)
     cfg.update(n_agents=sc["learners"] + sc["past"], n_bots=sc["bots"], frameskip=frameskip,
                scripted_builds=scripted_builds)
     return cfg
