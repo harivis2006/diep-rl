@@ -1079,3 +1079,6 @@ there depends on how fast everyone else farms.
 `experiments/shape_refill.sh` builds private copies of the simulator where a destroyed shape waits 0, 2, 10 or 30 seconds (0 gave the same match as the original). `src/` and the frozen
 test stay unchanged and these are not test results. g12-A, 24 one-hour matches each, seed 5150; g11-B at 0 and 10 seconds for comparison. Predicts a large drop at 10 seconds and more,
 with g12-A still ahead of g11-B.
+
+Fresh seed 930006 (the frozen simulator, 48 matches): **g12-A 1,286k [1,250k, 1,318k]** net points/h, average score 589k, 0.12 deaths/h. The step up is confirmed; both seeds are far above
+700,000. The frozen test on seed 20261 and 930007 follows round 13, for whichever agent is chosen.
