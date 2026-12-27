@@ -1046,3 +1046,23 @@ away, to keep the GPU busy; it gets stopped if g12-A does not beat g11-B's 543k 
 - **g13-A** control. **g13-B** 8 minibatches (less noise). **g13-C** γ 0.9995 (longer view, for long-run score and fewer deaths).
 
 First g12-A on fresh seed 930006. Predicts all three improve on g12-A, because the new build is young, and C dies least.
+
+### Score round 12: results
+
+Seed 5150, 48 one-hour matches:
+
+| Agent | Net points/h | Avg score | Deaths/h | Tank |
+|---|---|---|---|---|
+| **g12-A** (from g11-C, choices reset, entropy 0.003) | **1,173k [1,093k, 1,248k]** | 541k | 0.17 | Octo Tank |
+| g12-C (as A, entropy 0.01) | 730k [680k, 775k] | 299k | 0.38 | not checked |
+| g12-B (from g11-B, choices reset) | 564k [518k, 605k] | 263k | 0.38 | Sprayer |
+| g11-B (previous best) | 543k | | | Sprayer |
+
+- **g12-A more than doubles the best score.** Most matches end between 1.2M and 1.4M; the weakest are matches where it died late. B lagged as predicted, staying with the Sprayer.
+- **Exploit check,** because the jump is larger than predicted. In two short local runs (all seats g12-A) points came about a third each from small shapes, nest pentagons and other big
+  shapes, 7 to 8% from alpha pentagons. The largest single gains were about 3,000, an alpha pentagon's normal value. It sat in the pentagon nest in the middle and almost never at the map edge.
+  Stats: 7 each in bullet speed, penetration, damage and reload, 5 in movement speed. No sign of a scoring bug in that.
+- **Limits of the check:** the simulator refills a destroyed shape on the next tick, so an agent that shoots all around is never short of targets; score speed depends on that rule.
+  The recorded parity scenarios do not include the Octo Tank itself (its barrels are ordinary ones that other scenarios cover).
+
+Fresh seed 930006 is running; round 13 follows by itself.
