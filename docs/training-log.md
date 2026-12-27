@@ -1241,3 +1241,10 @@ and g13-C (`experiments/round18.sh`):
 - **g18-A** score reward as before. **g18-B** also 5 (worth 5,000 points) for killing an agent, since a dead rival frees its share of the shapes.
 
 Evaluation: seed 5150; 48 matches with 8 copies of g15-A (with g15-A itself as the baseline); 48 matches with 24 h16 hunters. Predicts B does better than A against the copies and scores a little less in normal matches.
+
+### Reach and supply: measured
+
+g15-A, 8 matches of 35 minutes, last 20 minutes: it gains **387 points a second**, and shapes worth **404 points a second** appear within 4,000 units of it, the range of its bullets (99th percentile
+4,054). Ratio 0.96 (within 3,000 units 308 a second, ratio 1.25: it also gets shapes that drift in, crashers above all). So it collects about as much as appears within its reach, although other tanks take some
+of that and it takes some from outside, so this is not a proof. In this simulator, with this field, about 1.4M points an hour looks close to the limit for an Octo Tank in the centre. The withdrawn
+explanation of round 14 was right in kind, and wrong in calling the nest and its ring the whole supply. More score needs more shapes coming back (a faster-farming field) or fewer rivals nearby.
