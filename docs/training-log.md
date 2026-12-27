@@ -1271,3 +1271,30 @@ explanation of round 14 was right in kind, and wrong in calling the nest and its
 
 Evaluation: seed 5150; 8 copies of g18-B; 24 h19 hunters, 48 matches each. Also the older kill/death test's setting for g18-B on seed 5150, both maps, as a side measure. Predicts a further, smaller gain against rivals
 for A, a normal score near 1.3M for both, and B no better than A.
+
+### Round 19: results
+
+**g18-B passes the frozen score test:** 1,343k [1,329k, 1,357k] on seed 20261 and 1,342k [1,331k, 1,353k] on fresh seed 930009, 0.08 deaths/h on both. The best pair so far.
+
+48 matches each; rivals are 8 copies of g18-B, hunters 24 copies of h19:
+
+| Agent | Net points/h (seed 5150) | Deaths/h | With rivals | With hunters | Deaths/h with hunters |
+|---|---|---|---|---|---|
+| g18-B (start) | 1,344k [1,319k, 1,363k] | 0.06 | 665k [635k, 691k] | 1,152k [1,129k, 1,172k] | 0.10 |
+| **g19-A** (kill worth 5) | **1,367k [1,353k, 1,381k]** | 0.08 | 677k [646k, 704k] | 1,125k [1,077k, 1,165k] | 0.27 |
+| g19-B (kill worth 15) | 1,279k [1,247k, 1,307k] | 0.08 | 697k [687k, 708k] | 958k [900k, 1,013k] | 0.21 |
+
+- A small gain in normal matches for g19-A, within noise. No clear gain against rivals for anyone, so repeating the recipe has run out. g19-B's bigger kill reward costs normal score.
+- **Side measure, the older kill/death test's settings, g18-B, seed 5150, 3-hour matches.** Full map: 0.02 deaths/h, 94% of matches without a death, average score 2.09M, but it kills almost no frozen agent (0.03/h),
+  so its ratio is 1.33. **Small arena: 19.4 deaths/h, ratio 1.33.** g5-C passed that arena; every agent since has been trained only on open maps, and the skill of fighting in a crowd is gone.
+- **The start costs little:** by the curve on seed 20261 the first 5 minutes bring 47k, the next 106k, and later ones about 122k. A perfect start would add at most about 100k to an hour (7%).
+
+### Round 20: plan (written before running)
+
+`experiments/round20.sh`, 200M steps each from g19-A, kill worth 5, opponents h14, h19, g15-A, g18-B, g19-A, HGXK and `large`:
+
+- **g20-A** new phase `G-crowd`: a quarter of the learners in small crowded arenas.
+- **g20-B** new phase `G-start`: half of the learners in matches that start at level 1 and end after six minutes.
+
+Evaluation: seed 5150 (score and the 5-minute mark); 8 copies of g18-B; 24 h19 hunters; the small arena for 1 hour, with g19-A as the baseline. Predicts A dies far less in the small arena at a small cost in normal
+score, and does better against rivals; B gains 20k to 40k an hour from its start.

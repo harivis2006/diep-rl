@@ -52,6 +52,9 @@ SCENARIOS = {
                    arena_size=14000.0, n_shapes=550, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=6144),
     "ffa_48": dict(group="full_ffa", learners=34, past=9, bots=5, bot_kind="mixed",
                    arena_size=22300.0, n_shapes=1000, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=8192),
+    # the first minutes of a real match: everybody starts at level 1 and the match ends after six minutes
+    "start_48": dict(group="full_ffa", learners=34, past=9, bots=5, bot_kind="mixed", opp_level=0,
+                     arena_size=22300.0, n_shapes=1000, max_ticks=25 * 60 * 6, rand_level_frac=0.0, max_entities=8192),
     # hunters (learners, mostly starting at level 30 to 45) against level-45 copies of the agent they hunt
     "hunt": dict(group="full_ffa", learners=16, past=6, bots=4, bot_kind="mixed", opp_level=45,
                  arena_size=11000.0, n_shapes=350, max_ticks=25 * 60 * 10, rand_level_frac=0.7, rand_level_min=30,
@@ -100,6 +103,14 @@ PHASES = {
     "G-builds": dict(
         about="G-score with a random scripted build every life, to learn which tanks can farm fastest.",
         mix={"ffa_48": 0.80, "ffa_32": 0.15, "farm": 0.05}, scripted_builds=1,
+        gate="last phase"),
+    "G-crowd": dict(
+        about="G-score with a quarter of small, crowded arenas, where the agent cannot avoid fights.",
+        mix={"ffa_48": 0.60, "ffa_32": 0.10, "small_ffa": 0.10, "outclassed": 0.15, "farm": 0.05}, scripted_builds=0,
+        gate="last phase"),
+    "G-start": dict(
+        about="G-score with half of the matches cut to the first six minutes, for a faster climb to level 45.",
+        mix={"ffa_48": 0.45, "start_48": 0.50, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
     "H-hunt": dict(
         about="Hunters that are only paid for killing one frozen agent (use --kill-agents-only 2 and --pool-fixed).",
