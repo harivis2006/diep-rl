@@ -1059,9 +1059,9 @@ Seed 5150, 48 one-hour matches:
 | g11-B (previous best) | 543k | | | Sprayer |
 
 - **g12-A more than doubles the best score.** Most matches end between 1.2M and 1.4M; the weakest are matches where it died late. B lagged as predicted, staying with the Sprayer.
-- **Exploit check,** because the jump is larger than predicted. In two short local runs (all seats g12-A) points came about a third each from small shapes, nest pentagons and other big
+- **Exploit check,** because the jump is larger than predicted. In two 9-minute local matches against the frozen field its points came about a third each from small shapes, nest pentagons and other big
   shapes, 7 to 8% from alpha pentagons. The largest single gains were about 3,000, an alpha pentagon's normal value. It sat in the pentagon nest in the middle and almost never at the map edge.
-  Stats: 7 each in bullet speed, penetration, damage and reload, 5 in movement speed. No sign of a scoring bug in that.
+  Stats: 7 each in bullet speed, penetration, damage and reload, 5 in health regeneration, none in movement. No sign of a scoring bug in that.
 - **Limits of the check:** the simulator refills a destroyed shape on the next tick, so an agent that shoots all around is never short of targets; score speed depends on that rule.
   The recorded parity scenarios do not include the Octo Tank itself (its barrels are ordinary ones that other scenarios cover).
 
