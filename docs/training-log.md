@@ -1082,3 +1082,20 @@ with g12-A still ahead of g11-B.
 
 Fresh seed 930006 (the frozen simulator, 48 matches): **g12-A 1,286k [1,250k, 1,318k]** net points/h, average score 589k, 0.12 deaths/h. The step up is confirmed; both seeds are far above
 700,000. The frozen test on seed 20261 and 930007 follows round 13, for whichever agent is chosen.
+
+### Side measurement: results
+
+g12-A, seed 5150, 24 one-hour matches per row (private simulator copies, not test results):
+
+| A destroyed shape comes back after | Net points/h | Deaths/h | Earlier agents, net points/h |
+|---|---|---|---|
+| next tick (the simulator's rule) | 1,144k [1,025k, 1,255k] | 0.21 | 140k to 238k |
+| 2 s | 1,006k [918k, 1,079k] | 0.17 | 111k to 196k |
+| 10 s | 563k [543k, 584k] | 0.21 | 65k to 98k |
+| 30 s | 198k [174k, 222k] | 0.17 | 34k to 45k |
+
+- **The absolute score depends heavily on the refill rule:** half is gone at 10 seconds and 83% at 30. Above 700,000 needs replacement within a few seconds. The real rate is not known,
+  so 1.2M is a number for this simulator, not a forecast for the real game.
+- **The ranking does not:** g12-A stays 4 to 8 times as fast as the earlier agents in the same matches, and dies no more often.
+- g11-B at 0 and 10 seconds is still running, to check that the Octo Tank also wins when shapes are scarce.
+- Next: one arm of round 14 trains with varied refill delays, so the agent does not lean on one unproven rule. The frozen test keeps the original rule.
