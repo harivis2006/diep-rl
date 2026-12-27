@@ -977,3 +977,17 @@ g10-C and g9-C on fresh seed 930004, paired. Then three arms from g10-C with its
   the goal was different. This is a diagnostic, not a candidate: afterwards the same policy can be measured on each tank, to see which farm faster.
 
 Evaluation: seed 5150 for A and B; C by tank. Predicts A up to 10%, B no change, C finds at least one tank clearly faster than the Sprayer.
+
+### Score round 11: results (full-size map, 48 arenas × 60 min, seed 5150)
+
+| Agent | Net points/h | Gross points/h | Avg score | Kills/h (all) | Deaths/h |
+|---|---|---|---|---|---|
+| g10-C (start) | 508k [472k, 542k] | 559k | 241k | 11 | 0.23 |
+| g11-A 400M steps, 8 minibatches | 532k [505k, 558k] | 566k | 233k | 8 | 0.23 |
+| **g11-B entropy bonus 0.003** | **543k [504k, 579k]** | 601k | 250k | 10 | 0.29 |
+| g11-C trained on random builds, here choosing its own | 490k [442k, 533k] | 596k | 237k | 5 | 0.48 |
+
+Fresh seed 930004: g9-C 487k [448k, 524k], g10-C 471k [430k, 510k]. So g10-C was not an improvement.
+
+Next, before planning round 12: g11-A and g11-B on fresh seed 930005, and g11-C on every tank (`python/eval_builds.py`: all seats play it with random
+scripted builds, points per hour at level 45 by tank).
