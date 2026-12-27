@@ -1176,7 +1176,7 @@ Score test match, seed 5150, 48 matches; the hunted columns are 24 matches with 
 
 **Correction to round 14's explanation.** I wrote that the agent already takes most of what reaches the centre, so that only tens of percent are left. The rival matches contradict it: nine Octo Tanks
 together make about 5.6M points an hour. In one 10-minute local match (second half) the copies spent most of their time outside the centre and still earned 180 to 280 points a second each,
-against 212 for g13-C alone in the same match. So the supply in the centre is not a hard ceiling, and how much room is left is unknown.
+against 212 for g13-C in the same setting without copies. So the supply in the centre is not a hard ceiling, and how much room is left is unknown.
 
 ### Round 16: plan (written before running)
 
