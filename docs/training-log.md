@@ -917,3 +917,24 @@ g8-B on fresh seed 930002, then three arms of 200M steps from g8-B with its rewa
   kickstarting to `large` has nothing to act on.
 
 Evaluation: seed 5150. Predicts C gains most (nearly twice the relevant data), B fewer deaths, A a small gain.
+
+### Score round 9: results (full-size map, 48 arenas × 60 min, seed 5150)
+
+| Agent | Net points/h | Gross points/h | Avg score | Kills/h (all) | Deaths/h |
+|---|---|---|---|---|---|
+| g8-B (start) | 411k [374k, 447k] | 451k | 194k | 19 | 0.27 |
+| g9-A control | 459k [411k, 506k] | 508k | 215k | 12 | 0.19 |
+| g9-B γ 0.9995 | 423k [384k, 460k] | 430k | 194k | 21 | 0.04 |
+| **g9-C only full-density free-for-alls** | **491k [459k, 523k]** | 541k | 216k | 12 | 0.33 |
+
+g8-B on fresh seed 930002: 402k [364k, 439k], so round 8's gain holds.
+
+- As predicted, C gains most, and B dies least (0.04/h) but farms more slowly. Unlike in round 8, the control also gained.
+- Fewer kills than any earlier agent: it leaves other tanks alone.
+
+**The score test on g9-C**, fixed now before running: temperature 1, seeds 20261 and 930003, 48 × 60 min.
+
+### Score round 10: plan (written before running)
+
+From g9-C, phase `G-score`, 200M steps each (`experiments/round10.sh`): **g10-A** control; **g10-B** γ 0.9995, to combine B's survival with C's speed; **g10-C** death cost 30 instead
+of 5 (30,000 points), since dying costs g9-C about 50k points an hour. Also g9-C at temperatures 0.5 and 0, seed 5150. Predicts B and C die less; net gains of up to 10%.
