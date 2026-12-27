@@ -938,3 +938,6 @@ g8-B on fresh seed 930002: 402k [364k, 439k], so round 8's gain holds.
 
 From g9-C, phase `G-score`, 200M steps each (`experiments/round10.sh`): **g10-A** control; **g10-B** γ 0.9995, to combine B's survival with C's speed; **g10-C** death cost 30 instead
 of 5 (30,000 points), since dying costs g9-C about 50k points an hour. Also g9-C at temperatures 0.5 and 0, seed 5150. Predicts B and C die less; net gains of up to 10%.
+
+Where g9-C's points come from (two 9-minute matches): squares and triangles 66% and 42%, pentagons 33% and 38%, alpha pentagons 0% and 19%. Ordinary farming on the move,
+with no sign of a simulator exploit. Short early matches only, so the shares later in an hour may differ.
