@@ -1066,3 +1066,16 @@ Seed 5150, 48 one-hour matches:
   The recorded parity scenarios do not include the Octo Tank itself (its barrels are ordinary ones that other scenarios cover).
 
 Fresh seed 930006 is running; round 13 follows by itself.
+
+### Side measurement: how much of g12-A's speed comes from instant shape replacement? (plan, written before running)
+
+The simulator keeps 1,000 shapes on the map: a destroyed one is replaced on the next tick, at a random place on the whole map, and the place decides what it is (the middle 1% of the
+area gives pentagons, the ring around it, 3%, gives crashers). This was copied from diepcustom, which is itself a reconstruction of the game. Community wiki pages say the number of
+shapes follows the player count but give no replacement time, so **the real game's rate is not established**.
+
+A 5-minute local match shows why it matters: about 95 shapes a second are destroyed across the map by all 47 players, and 3.4 a second reappear in the centre, where g12-A sits. Its supply
+there depends on how fast everyone else farms.
+
+`experiments/shape_refill.sh` builds private copies of the simulator where a destroyed shape waits 0, 2, 10 or 30 seconds (0 gave the same match as the original). `src/` and the frozen
+test stay unchanged and these are not test results. g12-A, 24 one-hour matches each, seed 5150; g11-B at 0 and 10 seconds for comparison. Predicts a large drop at 10 seconds and more,
+with g12-A still ahead of g11-B.
