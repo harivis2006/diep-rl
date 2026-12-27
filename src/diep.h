@@ -339,7 +339,8 @@ typedef struct {
     /* > 0: group-1 agents (frozen opponents) start every life at a random level from this one to 45,
      * so the other tanks practise being the weaker one. Set by the caller, kept across resets. */
     int opp_level_min;
-    int kill_agents_only;   /* 1: w_kill is paid for killing agents, not scripted bots. Kept across resets. */
+    int kill_agents_only;   /* 1: w_kill is paid for killing agents, not scripted bots; 2: only for killing
+                             * group-1 agents (a hunter's prey). Kept across resets. */
     /* who killed whom since the arena was reset: [killer][victim] (statistics only, never read by the game) */
     int kill_matrix[MAX_PLAYERS][MAX_PLAYERS];
     /* agent buffers (owned by caller) */
@@ -1464,7 +1465,8 @@ static void on_kill(Env *e, Ent *victim, Ent *source) {
                 kp->kills_total++;
                 e->kill_matrix[killer->player][victim->player]++;
                 kp->gain_kills += bounty;
-                if (e->kill_agents_only && !e->players[victim->player].is_agent) { /* no kill reward */ }
+                if ((e->kill_agents_only && !e->players[victim->player].is_agent) ||
+                    (e->kill_agents_only == 2 && e->group[victim->player] != 1)) { /* no kill reward */ }
                 else if (e->cfg.log_reward) kp->r_acc += fminf(e->cfg.w_kill, death_cost(e, kp));
                 else kp->r_acc += e->cfg.w_kill;
             }

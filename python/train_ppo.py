@@ -159,7 +159,7 @@ def main():
     ap.add_argument("--opp-min-level", type=int, default=0, help="in free-for-all arenas past selves start every life "
                                                                "at a random level from this one to 45 (0 = off)")
     ap.add_argument("--kill-agents-only", type=int, default=0, help="1: the kill reward (w_kill) is not paid for "
-                                                                 "scripted bots")
+                                                                 "scripted bots; 2: paid only for killing frozen opponents")
     ap.add_argument("--ffa-time", type=float, default=1.0, help="multiplies the time limit of free-for-all arenas")
     ap.add_argument("--bootstrap-trunc", type=int, default=0, help="1: when an arena resets on its time limit, "
                                                                  "bootstrap from the value instead of treating it as a death")
@@ -243,7 +243,7 @@ def main():
         nonlocal phase
         phase = name
         env = cur.MultiEnv(name, agents=args.agents, threads=args.threads, seed=args.seed + steps % 100003,
-                           opp_min_level=args.opp_min_level, kill_agents_only=bool(args.kill_agents_only),
+                           opp_min_level=args.opp_min_level, kill_agents_only=args.kill_agents_only,
                            ffa_time=args.ffa_time)
         N = len(env.learner_rows)
         b = dict(obs=torch.zeros((T, N, ds.OBS_SIZE), device=dev),

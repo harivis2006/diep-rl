@@ -50,6 +50,10 @@ SCENARIOS = {
                    arena_size=14000.0, n_shapes=550, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=6144),
     "ffa_48": dict(group="full_ffa", learners=34, past=9, bots=5, bot_kind="mixed",
                    arena_size=22300.0, n_shapes=1000, max_ticks=25 * 60 * 10, rand_level_frac=0.4, max_entities=8192),
+    # hunters (learners, mostly starting at level 30 to 45) against level-45 copies of the agent they hunt
+    "hunt": dict(group="full_ffa", learners=16, past=6, bots=4, bot_kind="mixed", opp_level=45,
+                 arena_size=11000.0, n_shapes=350, max_ticks=25 * 60 * 10, rand_level_frac=0.7, rand_level_min=30,
+                 max_entities=4096),
 }
 GROUPS = ["farm", "duel", "small_ffa", "full_ffa"]
 GROUP_TITLES = {"farm": "farming", "duel": "duels", "small_ffa": "small free-for-all", "full_ffa": "full free-for-all"}
@@ -92,6 +96,10 @@ PHASES = {
         about="G-score with a random scripted build every life, to learn which tanks can farm fastest.",
         mix={"ffa_48": 0.80, "ffa_32": 0.15, "farm": 0.05}, scripted_builds=1,
         gate="last phase"),
+    "H-hunt": dict(
+        about="Hunters that are only paid for killing one frozen agent (use --kill-agents-only 2 and --pool-fixed).",
+        mix={"hunt": 1.0}, scripted_builds=0,
+        gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)
 
@@ -127,7 +135,7 @@ class MultiEnv:
     """
 
     def __init__(self, phase, agents=768, threads=4, seed=1, frameskip=4, opp_min_level=0,
-                 kill_agents_only=False, ffa_time=1.0):
+                 kill_agents_only=0, ffa_time=1.0):
         self.phase, self.threads = phase, threads
         ph = PHASES[phase]
         self.parts = []

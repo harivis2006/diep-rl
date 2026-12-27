@@ -17,7 +17,8 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g7-A.pt` | `runs/g7-A` | g5-C + 200M steps mostly on full-size maps (phase F-fullmap), no kill reward. 282k net points/h on `eval_score.py`, seed 5150 (R2: 223k); fresh seed 930001: 264k (R2: 216k) |
 | `g8-B.pt` | `runs/g8-B` | g7-A + 200M steps paid per point (`log_reward=0,w_score=0.001,w_death=5`). 411k net points/h, seed 5150; fresh seed 930002: 402k |
 | `g9-C.pt` | `runs/g9-C` | g8-B + 200M steps of only full-density free-for-alls (phase G-score). 491k net points/h, seed 5150. **Passes the score test:** 470k (seed 20261) and 483k (seed 930003) |
-| `g11-B.pt` | `runs/g11-B` | g9-C + 200M steps with death cost 30 (g10-C) + 200M with an entropy bonus of 0.003. **Fastest scorer so far:** 543k net points/h (seed 5150), 551k (fresh seed 930005). Drives a Sprayer |
+| `g11-B.pt` | `runs/g11-B` | g9-C + 200M steps with death cost 30 (g10-C) + 200M with an entropy bonus of 0.003. 543k net points/h (seed 5150), 551k (fresh seed 930005). Drives a Sprayer |
 | `g12-A.pt` | `runs/g12-A` | g11-C + 200M steps with the build choices reset to even odds (`--open-upgrades 1`). 1,173k net points/h (seed 5150), 1,286k (fresh seed 930006); depends on fast shape replacement, see the training log. Drives an Octo Tank |
+| `g13-C.pt` | `runs/g13-C` | g12-A + 200M steps with γ 0.9995. **Fastest scorer so far:** 1,326k net points/h (seed 5150), same limit as g12-A. Drives an Octo Tank |
 
 `tools/restore_models.sh` copies them into the `runs/` paths the scripts use (for example the panel in `python/eval_ffa.py`), without overwriting files already there.

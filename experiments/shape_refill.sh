@@ -18,6 +18,21 @@ new = old + """            /* a slot whose shape just died waits: it holds -2 - 
 assert s.count(old) == 1
 open("build/refill/diep.h", "w").write(s.replace(old, new))
 P
+# "vary": every match draws its own delay from 0, 2, 5, 10 and 20 seconds (for training)
+python3 - <<'P'
+s = open("build/refill/diep.h").read()
+for old, new in [("    int *shape_refs;\n", "    int *shape_refs;\n    int shape_delay;\n"),
+                 ("    e->tick = 0;\n", "    e->tick = 0;\n    static const int DELAYS[] = {0, 2, 5, 10, 20};\n"
+                                       "    e->shape_delay = 25 * DELAYS[(seed ^ (seed >> 17)) % 5];\n")]:
+    assert s.count(old) == 1, old
+    s = s.replace(old, new)
+import os
+os.makedirs("build/refill/vary", exist_ok=True)
+open("build/refill/vary/diep.h", "w").write(s)
+for f in ("tankdefs.h", "vecenv.c"):
+    open("build/refill/vary/" + f, "w").write(open("src/" + f).read())
+P
+cc -O3 -shared -fPIC '-DSHAPE_DELAY=e->shape_delay' -o build/refill/vary.so build/refill/vary/vecenv.c -lm -lpthread
 for s in "${@:-0}"; do
   cc -O3 -shared -fPIC -DSHAPE_DELAY=$((s * 25)) -o "build/refill/delay$s.so" build/refill/vecenv.c -lm -lpthread
 done

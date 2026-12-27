@@ -1099,3 +1099,33 @@ g12-A, seed 5150, 24 one-hour matches per row (private simulator copies, not tes
 - **The ranking does not:** g12-A stays 4 to 8 times as fast as the earlier agents in the same matches, and dies no more often.
 - g11-B at 0 and 10 seconds is still running, to check that the Octo Tank also wins when shapes are scarce.
 - Next: one arm of round 14 trains with varied refill delays, so the agent does not lean on one unproven rule. The frozen test keeps the original rule.
+
+g11-B in the same slower-refill matches: 549k at the simulator's rule, 246k [219k, 273k] at 10 s. So g12-A is about twice as fast as g11-B under either rule: the Octo Tank does not
+only win when shapes come back at once.
+
+### Score round 13: results
+
+Seed 5150, 48 one-hour matches:
+
+| Agent | Net points/h | Avg score | Deaths/h |
+|---|---|---|---|
+| **g13-C** (γ 0.9995) | **1,326k [1,306k, 1,344k]** | 609k | 0.15 |
+| g13-A (control) | 1,293k [1,252k, 1,324k] | 602k | 0.08 |
+| g13-B (8 minibatches) | 1,244k [1,170k, 1,309k] | 580k | 0.19 |
+| g12-A (start) | 1,173k [1,093k, 1,248k] | 541k | 0.17 |
+
+A small step up; the three arms are within noise of each other, and the predicted lower death rate for C did not show. g13-C is the chosen candidate; the frozen test runs on it (20261 and 930007).
+The gains are levelling off near 1.3M: g13-C earns points at almost the same rate in every match.
+
+### Round 14: plan (written before running)
+
+All 200M steps, 16 minibatches, entropy bonus 0.003 (`experiments/round14.sh`):
+
+- **g14-A** from g13-C, unchanged recipe (control).
+- **g14-B** the same, but every match draws its own shape replacement delay from 0, 2, 5, 10 and 20 seconds (private simulator copy, as above).
+- **h14, the first hunter:** starts from g11-C (drives every tank) with the build choices reset, and is paid 30 for each kill of g13-C, almost nothing for points (0.0002 each) and −1 for dying.
+  New phase `H-hunt`: 16 hunters, mostly starting at level 30 to 45, against 6 level-45 copies of g13-C on an 11,000-wide map. New trainer option `--kill-agents-only 2` pays only for killing the prey.
+
+Evaluation: A and B on seed 5150 and at a 10-second delay, against g13-C. `python/eval_hunted.py` is new: the score test's match with 8 of the 44 frozen-agent seats given to h14; it reports
+g13-C's and g14-A's deaths and score. All are side measures. Predicts A within noise of g13-C; B a little lower at the normal rule and clearly better at 10 seconds; g13-C dies several times
+an hour with 8 hunters around, since it has never met one.

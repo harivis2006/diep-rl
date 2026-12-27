@@ -55,6 +55,19 @@ def main():
     env.set_opponent_level(0)
     print("ok opponent start level")
 
+    hunt = ds.VecEnv(n_envs=16, seed=3, n_agents=4, n_bots=2, arena_size=1500.0, n_shapes=5, max_ticks=0, log_reward=0,
+                     w_score=0.0, w_death=0.0, w_death_base=0.0, w_kill=1.0)
+    hunt.set_groups([0, 0, 1, 1])
+    hunt.set_kill_agents_only(2)
+    hunt.reset(seed=3)
+    rng, paid = np.random.default_rng(3), 0.0
+    for _ in range(3000):
+        paid += float(hunt.step(ds.random_actions(hunt.masks, rng))[1].sum())
+    km = sum(hunt.kill_matrix(i)[:4] for i in range(16))
+    assert paid == km[:, 2:4].sum() and 0 < paid < km.sum(), "mode 2 pays only for killing group-1 agents"
+    hunt.close()
+    print(f"ok kill reward for prey only ({int(paid)} of {km.sum()} kills)")
+
     log = env.log()
     print("ok log agents", {k: round(v, 2) for k, v in log["agents"].items()})
     print("ok log bots  ", {k: round(v, 2) for k, v in log["bots"].items()})

@@ -270,7 +270,8 @@ class VecEnv:
         _lib.vec_set_opponent_level(self._ptr, int(min_level))
 
     def set_kill_agents_only(self, on=True):
-        """Pay w_kill for killing agents (learners or frozen opponents) but not scripted bots."""
+        """Pay w_kill for killing agents (learners or frozen opponents) but not scripted bots; 2: only for
+        killing group-1 agents (see set_groups)."""
         _lib.vec_set_kill_agents_only(self._ptr, int(on))
 
     def behaviour(self):
