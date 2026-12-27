@@ -1026,3 +1026,12 @@ A new switch, `--open-upgrades 1`, resets only the stat and tank-upgrade choices
 - **g12-C** as A with an entropy bonus of 0.01, in case A settles too early.
 
 Evaluation: seed 5150. Predicts A and C settle on the Octo Tank and go well past 550k; B lags behind because it must learn to drive it.
+
+### 2026-12-27 08:43 UTC: direction after the goal was reached
+
+The user: "keep improving and making it better. it should get more score even quicker, and win against strong versions and adversarial versions. it should try not to die at
+all and reach infinite kd. most importantly, optimize for highest score over the long run and fastest score acquisition". So after round 12: (1) keep raising score speed and
+long-run score; (2) train adversaries that only hunt the best agent, measure its deaths against them, and train against them. The frozen tests do not change.
+
+Lineage of g11-B, from the run configs: A (2.94B steps, small network), copied into the large network (60M), R2 (1B), HGXK3 and annealing (400M), g1-O (150M), g4-E, g5-C, g7-A, g8-B,
+g9-C, g10-C, g11-B (200M each). About 5.95B decisions of 0.16 s, or 30 years of play.
