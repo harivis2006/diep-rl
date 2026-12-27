@@ -1248,3 +1248,26 @@ g15-A, 8 matches of 35 minutes, last 20 minutes: it gains **387 points a second*
 4,054). Ratio 0.96 (within 3,000 units 308 a second, ratio 1.25: it also gets shapes that drift in, crashers above all). So it collects about as much as appears within its reach, although other tanks take some
 of that and it takes some from outside, so this is not a proof. In this simulator, with this field, about 1.4M points an hour looks close to the limit for an Octo Tank in the centre. The withdrawn
 explanation of round 14 was right in kind, and wrong in calling the nest and its ring the whole supply. More score needs more shapes coming back (a faster-farming field) or fewer rivals nearby.
+
+### Round 18: results
+
+48 matches each. "Rivals" are 8 copies of g15-A in the match, "hunters" are 24 copies of h16:
+
+| Agent | Net points/h (seed 5150) | Deaths/h | With rivals | With hunters | Deaths/h with hunters |
+|---|---|---|---|---|---|
+| g15-A (start) | 1,314k [1,280k, 1,342k] | 0.06 | 620k [600k, 639k] | 1,254k [1,183k, 1,320k] | 0.12 |
+| g18-A (score reward only) | 1,303k [1,252k, 1,338k] | 0.06 | 685k [672k, 698k] | 1,198k [1,109k, 1,278k] | 0.35 |
+| **g18-B** (also paid for killing agents) | **1,344k [1,319k, 1,363k]** | 0.06 | **718k [708k, 727k]** | **1,292k [1,242k, 1,341k]** | 0.12 |
+
+- **g18-B is the new best agent.** Against 8 copies of its predecessor it scores 16% more than g15-A does in the same seat; the copies themselves make 591k to 619k. Normal score is level with g15-A, and it
+  handles hunters as well.
+- Unlike in December and round 7, a kill reward helped, at a size (5,000 points per agent killed) that is small next to farming. The prediction that it would cost score was wrong.
+
+### Round 19: plan (written before running)
+
+`experiments/round19.sh`: the frozen score test on g18-B (20261 and fresh 930009), then 200M steps each from g18-B, with g18-B twice, g15-A, h14, h16, `large` and R1 as fixed opponents:
+
+- **g19-A** the same recipe again (kill worth 5). **g19-B** a kill worth 15. **h19** a hunter from h16, against g18-B.
+
+Evaluation: seed 5150; 8 copies of g18-B; 24 h19 hunters, 48 matches each. Also the older kill/death test's setting for g18-B on seed 5150, both maps, as a side measure. Predicts a further, smaller gain against rivals
+for A, a normal score near 1.3M for both, and B no better than A.
