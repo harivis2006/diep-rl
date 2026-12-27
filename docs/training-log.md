@@ -941,3 +941,17 @@ of 5 (30,000 points), since dying costs g9-C about 50k points an hour. Also g9-C
 
 Where g9-C's points come from (two 9-minute matches): squares and triangles 66% and 42%, pentagons 33% and 38%, alpha pentagons 0% and 19%. Ordinary farming on the move,
 with no sign of a simulator exploit. Short early matches only, so the shares later in an hour may differ.
+
+### 2026-12-27: g9-C passes the score test
+
+Fixed before the runs: g9-C, temperature 1, 48 one-hour matches per seed. Pass mark 450,000 net points/h on both.
+
+| Seed | Net points/h | Gross points/h | Avg score | Deaths/h | Matches at or above 450k | Result |
+|---|---|---|---|---|---|---|
+| 20261 | 470k [428k, 509k] | 555k | 215k | 0.40 | 33 of 48 | passes |
+| 930003 (new) | 483k [438k, 523k] | 557k | 224k | 0.27 | 32 of 48 | passes |
+
+First attempt at this test by any agent. The margin is small: the lower ends of both 90% intervals are below the mark, so a repeat on other seeds could
+fall short. In the same matches the frozen opponents made 140k (HGXK3-cap) to 248k (R2). Dying costs g9-C 74k to 85k points an hour, the clearest room for improvement.
+
+Temperature, seed 5150: 0.5 gives 455k [408k, 498k], 0 gives 515k [471k, 554k], against 491k at 1. No clear effect.
