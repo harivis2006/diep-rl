@@ -1157,3 +1157,33 @@ an hour with 8 hunters around, since it has never met one.
 - **h15** from h14, against g13-C on a larger map with half the hunters starting at level 1 (new phase `H-wide`), so that it learns the whole hunt.
 
 Evaluation: seed 5150, and 24 hunters of each kind. Predicts 24 hunters do cost g13-C lives; A and B die less against h14 and keep their score; h15 is more dangerous than h14.
+
+### Round 15: results
+
+Score test match, seed 5150, 48 matches; the hunted columns are 24 matches with 24 of the 44 frozen-agent seats given to hunters:
+
+| Agent | Net points/h | Deaths/h | With 24 h14 hunters | Deaths/h | With 24 h15 hunters | Deaths/h |
+|---|---|---|---|---|---|---|
+| g13-C (start) | 1,326k [1,306k, 1,344k] | 0.15 | 847k [718k, 970k] | 0.83 | 1,314k [1,152k, 1,456k] | 0.46 |
+| **g15-A** (trained against h14) | 1,314k [1,280k, 1,342k] | 0.06 | **1,083k [996k, 1,163k]** | **0.21** | **1,530k [1,443k, 1,599k]** | 0.21 |
+| g15-B (same, death cost 100) | 1,335k [1,304k, 1,359k] | 0.06 | 966k [876k, 1,053k] | 0.25 | 1,374k [1,220k, 1,505k] | 0.42 |
+
+- **Training against the hunter worked.** With 24 h14 hunters in the match g15-A dies a quarter as often as g13-C (5 deaths against 20 in 24 hours of play) and scores 28% more, at no cost in
+  normal matches. The higher death cost added nothing. **g15-A is the new best agent.**
+- h15, trained for a more realistic hunt, is less dangerous than h14. Prediction wrong.
+- **Four-hour matches** (g13-C, 24 matches, no hunters): 1,412k points an hour, 5.6M points at the end, 0.06 deaths/h. The speed holds over long runs.
+- **Against strong rivals** (8 copies of g12-A in the match): g13-C 645k points an hour, the g12-A copies 618k each. Only slightly ahead of its predecessor, and half its usual speed.
+
+**Correction to round 14's explanation.** I wrote that the agent already takes most of what reaches the centre, so that only tens of percent are left. The rival matches contradict it: nine Octo Tanks
+together make about 5.6M points an hour. In one 10-minute local match (second half) the copies spent most of their time outside the centre and still earned 180 to 280 points a second each,
+against 212 for g13-C alone in the same match. So the supply in the centre is not a hard ceiling, and how much room is left is unknown.
+
+### Round 16: plan (written before running)
+
+`experiments/round16.sh`, 200M steps each, h14 in the opponent pool as in round 15:
+
+- **g16-A** from g15-A with the tank and stat choices reset to even odds again. That reset gave the largest gain so far; the agent farms much better now and may value tanks differently.
+- **g16-B** from g15-A with three times the learning rate (3e-4) and an entropy bonus of 0.005, to leave the plateau.
+- **h16** a hunter from h14, now against g15-A (phase `H-hunt`).
+
+Evaluation: seed 5150, and 24 h16 hunters in 48 matches for g15-A and both arms. Predicts A returns to the Octo Tank with a similar score, B gains a little, and h16 costs g15-A more lives than h14 does.
