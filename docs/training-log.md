@@ -1211,3 +1211,33 @@ tank: from g11-C, 150M steps, every life heads for the same tank (new option `--
 
 Evaluation: `eval_builds.py` with the specialist in all 45 seats, points per hour at level 45, 24 matches of 40 minutes. These numbers compare the four with each other only, not with `eval_score.py`.
 Predicts the Octo Tank stays ahead of the Triple Twin; no firm prediction for the drone tanks. If one beats the Octo control clearly, the next round trains it in the score setting.
+
+### Round 17: results
+
+`eval_builds.py`, each specialist in all 45 seats, 24 matches of 40 minutes, level 45:
+
+| Specialist | Points/h | Deaths/h |
+|---|---|---|
+| **Octo Tank** (control) | **617k [606k, 627k]** | 1.27 |
+| Triple Twin | 444k [438k, 451k] | 0.57 |
+| Overlord | 103k [98k, 108k] | 2.18 |
+| Necromancer | 70k [66k, 75k] | 2.17 |
+
+- **The Octo Tank stays the best farming tank,** now also against a Triple Twin specialist with the same training. As predicted.
+- The drone tanks are far behind after 150M steps. They started from a policy that could hardly drive them, so this shows they are hard to learn here, not that they are bad tanks.
+- No new tank to move to, so the plateau is not about the tank.
+
+### Reach and supply: why the score may level off (hypothesis, being measured)
+
+Octo bullets fly up to about 3,900 units, well past the screen, so one tank covers a circle of several percent of the map. From the numbers of round 14 (95 shapes destroyed and replaced a second),
+what appears within about 3,000 units of the middle is worth roughly 380 points a second, 1.4M an hour, which is where the score stands. That would also fit the rival matches: nine Octo Tanks destroy
+more shapes, so more come back everywhere. `python/eval_supply.py` is new and measures it directly: the value of the shapes appearing within reach against the points gained.
+
+### Round 18: plan (written before running)
+
+The user also asked for an agent that wins against strong versions, and g13-C only just beat its predecessor in shared matches. 200M steps from g15-A, 7 fixed opponents: `large`, R1, h14, h16, g15-A twice
+and g13-C (`experiments/round18.sh`):
+
+- **g18-A** score reward as before. **g18-B** also 5 (worth 5,000 points) for killing an agent, since a dead rival frees its share of the shapes.
+
+Evaluation: seed 5150; 48 matches with 8 copies of g15-A (with g15-A itself as the baseline); 48 matches with 24 h16 hunters. Predicts B does better than A against the copies and scores a little less in normal matches.
