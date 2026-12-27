@@ -955,3 +955,25 @@ First attempt at this test by any agent. The margin is small: the lower ends of 
 fall short. In the same matches the frozen opponents made 140k (HGXK3-cap) to 248k (R2). Dying costs g9-C 74k to 85k points an hour, the clearest room for improvement.
 
 Temperature, seed 5150: 0.5 gives 455k [408k, 498k], 0 gives 515k [471k, 554k], against 491k at 1. No clear effect.
+
+### Score round 10: results (full-size map, 48 arenas × 60 min, seed 5150)
+
+| Agent | Net points/h | Gross points/h | Avg score | Kills/h (all) | Deaths/h |
+|---|---|---|---|---|---|
+| g9-C (start) | 491k [459k, 523k] | 541k | 216k | 12 | 0.33 |
+| g10-A control | 440k [403k, 474k] | 497k | 221k | 18 | 0.29 |
+| g10-B γ 0.9995 | 463k [423k, 499k] | 520k | 214k | 13 | 0.35 |
+| g10-C death cost 30 | 508k [472k, 542k] | 559k | 241k | 11 | 0.23 |
+
+The recipe has levelled off near 500k: no arm differs from g9-C beyond the noise. C died least, as predicted; B did not. g10-C is slightly ahead at most.
+
+### Score round 11: plan (written before running)
+
+g10-C and g9-C on fresh seed 930004, paired. Then three arms from g10-C with its reward, phase `G-score` unless noted (`experiments/round11.sh`):
+
+- **g11-A** 400M steps with 8 minibatches: is it noise and length that hold it back?
+- **g11-B** 200M steps with an entropy bonus of 0.003: the policy has become narrow (entropy 0.6 to 0.8, against about 1.6 when round 8 started).
+- **g11-C** 200M steps with a random scripted build every life (phase `G-builds`). Every agent in this line ends as a Sprayer with no movement points, a build picked when
+  the goal was different. This is a diagnostic, not a candidate: afterwards the same policy can be measured on each tank, to see which farm faster.
+
+Evaluation: seed 5150 for A and B; C by tank. Predicts A up to 10%, B no change, C finds at least one tank clearly faster than the Sprayer.

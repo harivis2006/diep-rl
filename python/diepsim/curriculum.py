@@ -88,6 +88,10 @@ PHASES = {
         about="Only free-for-alls at the real density, most of them on the full-size map of the score test.",
         mix={"ffa_48": 0.80, "ffa_32": 0.15, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
+    "G-builds": dict(
+        about="G-score with a random scripted build every life, to learn which tanks can farm fastest.",
+        mix={"ffa_48": 0.80, "ffa_32": 0.15, "farm": 0.05}, scripted_builds=1,
+        gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)
 
