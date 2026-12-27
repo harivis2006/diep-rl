@@ -54,6 +54,9 @@ SCENARIOS = {
     "hunt": dict(group="full_ffa", learners=16, past=6, bots=4, bot_kind="mixed", opp_level=45,
                  arena_size=11000.0, n_shapes=350, max_ticks=25 * 60 * 10, rand_level_frac=0.7, rand_level_min=30,
                  max_entities=4096),
+    # the same hunt closer to a real match: a larger map, and half the hunters start each life at level 1
+    "hunt_wide": dict(group="full_ffa", learners=22, past=4, bots=6, bot_kind="mixed", opp_level=45,
+                      arena_size=16000.0, n_shapes=650, max_ticks=25 * 60 * 10, rand_level_frac=0.5, max_entities=6144),
 }
 GROUPS = ["farm", "duel", "small_ffa", "full_ffa"]
 GROUP_TITLES = {"farm": "farming", "duel": "duels", "small_ffa": "small free-for-all", "full_ffa": "full free-for-all"}
@@ -99,6 +102,10 @@ PHASES = {
     "H-hunt": dict(
         about="Hunters that are only paid for killing one frozen agent (use --kill-agents-only 2 and --pool-fixed).",
         mix={"hunt": 1.0}, scripted_builds=0,
+        gate="last phase"),
+    "H-wide": dict(
+        about="H-hunt on a larger map, with half the hunters starting each life at level 1.",
+        mix={"hunt_wide": 0.7, "hunt": 0.3}, scripted_builds=0,
         gate="last phase"),
 }
 PHASE_ORDER = list(PHASES)

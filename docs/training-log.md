@@ -1132,3 +1132,28 @@ an hour with 8 hunters around, since it has never met one.
 
 **g13-C on the frozen score test: passes with a wide margin.** Seed 20261: 1,342k [1,321k, 1,359k], 0.02 deaths/h (one death in 48 hours of play). Fresh seed 930007: 1,255k [1,196k, 1,306k],
 0.19 deaths/h. The pass mark is 450k and the current target 700k. The limit found above still applies: these numbers hold with shapes replaced on the next tick.
+
+### Round 14: results
+
+| Agent | Net points/h, 48 matches, normal rule | Deaths/h | At a 10 s shape delay, 24 matches | With 8 hunters, 24 matches |
+|---|---|---|---|---|
+| g13-C (start) | 1,326k [1,306k, 1,344k] | 0.15 | 552k [505k, 591k] | 1,245k [1,127k, 1,340k], 0.21 deaths/h |
+| g14-A (unchanged recipe) | 1,258k [1,193k, 1,312k] | 0.06 | 568k [521k, 599k] | 1,267k [1,135k, 1,376k], 0.21 deaths/h |
+| g14-B (varied delays) | 1,136k [1,060k, 1,202k] | 0.23 | 525k [505k, 544k] | |
+
+- **No improvement.** g14-A is within noise of g13-C. g14-B is worse at the normal rule and not better at the 10-second one, so varied delays bought nothing. g13-C stays the best agent.
+- **Why it levels off: the agent already takes most of what reaches the centre.** About 95 shapes a second are destroyed map-wide; 1% come back in the nest, worth 274 points on average
+  (95% pentagons at 130, 5% alphas at 3,000), and 3% in the ring as crashers, worth 17. That is about 1.1M points an hour, and g13-C gets 1.3M with the shapes it finds on the way. At a
+  10-second delay 42 shapes a second are destroyed (44%), and its score falls to about the same share (42%). This is an estimate from one 5-minute match, but it fits both. More score from here means
+  farming outside the nest as well, at 17 points a shape, so expect tens of percent at most, not another doubling.
+- **The hunter works up close and hardly matters in a real match.** In training (16 hunters, 6 prey, small map) the prey's life fell from 138 to 47 seconds. On the full map 8 hunters
+  changed nothing measurable: they start at level 1 like everybody, and g13-C is at level 45 before they are dangerous. The prediction of several deaths an hour was wrong.
+
+### Round 15: plan (written before running)
+
+`experiments/round15.sh`. First, 24-match side measures of g13-C: with 24 hunters (h14), with 8 copies of g12-A as rivals for the nest, and four-hour matches without hunters. Then 200M steps each:
+
+- **g15-A** from g13-C, with h14 driving the frozen opponents in 3 of 8 arenas. **g15-B** the same with a death cost of 100 instead of 30.
+- **h15** from h14, against g13-C on a larger map with half the hunters starting at level 1 (new phase `H-wide`), so that it learns the whole hunt.
+
+Evaluation: seed 5150, and 24 hunters of each kind. Predicts 24 hunters do cost g13-C lives; A and B die less against h14 and keep their score; h15 is more dangerous than h14.
