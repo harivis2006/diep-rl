@@ -1129,3 +1129,6 @@ All 200M steps, 16 minibatches, entropy bonus 0.003 (`experiments/round14.sh`):
 Evaluation: A and B on seed 5150 and at a 10-second delay, against g13-C. `python/eval_hunted.py` is new: the score test's match with 8 of the 44 frozen-agent seats given to h14; it reports
 g13-C's and g14-A's deaths and score. All are side measures. Predicts A within noise of g13-C; B a little lower at the normal rule and clearly better at 10 seconds; g13-C dies several times
 an hour with 8 hunters around, since it has never met one.
+
+**g13-C on the frozen score test: passes with a wide margin.** Seed 20261: 1,342k [1,321k, 1,359k], 0.02 deaths/h (one death in 48 hours of play). Fresh seed 930007: 1,255k [1,196k, 1,306k],
+0.19 deaths/h. The pass mark is 450k and the current target 700k. The limit found above still applies: these numbers hold with shapes replaced on the next tick.
