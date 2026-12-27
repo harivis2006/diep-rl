@@ -1035,3 +1035,14 @@ long-run score; (2) train adversaries that only hunt the best agent, measure its
 
 Lineage of g11-B, from the run configs: A (2.94B steps, small network), copied into the large network (60M), R2 (1B), HGXK3 and annealing (400M), g1-O (150M), g4-E, g5-C, g7-A, g8-B,
 g9-C, g10-C, g11-B (200M each). About 5.95B decisions of 0.16 s, or 30 years of play.
+
+### Score round 13: plan (written before running, and before round 12's evaluation)
+
+The user, 09:00 UTC: "keep improving the score until it is as high as possible. aim for 700,000". Read as net points per hour on `eval_score.py`; the frozen test's pass mark stays 450,000.
+
+Near the end of round 12's training g12-A mostly takes Flank Guard, Quad Tank and Octo Tank, and its score per minute peaks at 9,600, against 4,600 for g11-B. So round 13 is queued from g12-A straight
+away, to keep the GPU busy; it gets stopped if g12-A does not beat g11-B's 543k on seed 5150. Phase `G-score`, 200M steps, entropy bonus 0.003, death cost 30 (`experiments/round13.sh`):
+
+- **g13-A** control. **g13-B** 8 minibatches (less noise). **g13-C** γ 0.9995 (longer view, for long-run score and fewer deaths).
+
+First g12-A on fresh seed 930006. Predicts all three improve on g12-A, because the new build is young, and C dies least.
