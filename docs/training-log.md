@@ -1388,10 +1388,11 @@ better on seed 5150 plus the rival matches). Predicts c24 below 2 deaths an hour
 |---|---|---|---|---|
 | n24 (full-size specialist) | 1,249k [1,204k, 1,291k] | **730k [721k, 739k]**, no deaths | | |
 | **c24** (crowd specialist) | | | **0.80** | **66** |
-| d24 (g20-B and c24 copied into d23-L) | still running | still running | 3.4 | 16 |
+| d24 (g20-B and c24 copied into d23-L) | 1,304k [1,249k, 1,347k] | 717k [694k, 733k] | 3.4 | 16 |
 
 - **c24 shows how far the crowd can be mastered:** 0.8 deaths an hour and 66 kills per death, close to the 0.5 an hour that the older kill/death test asks for. As predicted.
 - **The copy loses most of it:** d24 dies 3.4 times an hour. Small copying errors cost lives in close fights.
+- d24 is level with d23-L elsewhere (24 h19 hunters: 1,146k [1,122k, 1,169k]), so it replaces nothing.
 - n24 was not better than g20-B overall, so g20-B stayed the full-size teacher.
 
 ### Round 25: plan (written before running)
