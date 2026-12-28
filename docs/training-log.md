@@ -1334,3 +1334,26 @@ score, and does better against rivals; B gains 20k to 40k an hour from its start
 
 `experiments/round22.sh`: the frozen score test on g21-A (20261 and fresh 930011), then 400M steps from g21-A in `G-all`: **g22-A** death cost 30, **g22-B** death cost 100. Same evaluation.
 Predicts both win back some of the start, and B dies less in the crowd but scores a little lower.
+
+### Round 22: results
+
+**g21-A passes the frozen score test:** 1,317k [1,298k, 1,334k] on seed 20261 and 1,295k [1,271k, 1,316k] on fresh seed 930011, 0.02 deaths/h on both.
+
+| Agent | Net points/h (seed 5150) | Deaths/h | First 5 min | With 8 g18-B rivals | With 24 h19 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|---|---|
+| g21-A (start) | 1,312k [1,299k, 1,325k] | 0.00 | 37k | 709k [696k, 721k] | 1,151k [1,131k, 1,170k] | 6.1 | 8.8 |
+| g22-A (death cost 30) | 1,268k [1,226k, 1,305k] | 0.02 | 39k | 662k [647k, 677k] | 1,104k [1,070k, 1,138k] | **2.7** | **24.2** |
+| g22-B (death cost 100) | 1,276k [1,259k, 1,291k] | 0.02 | 33k | 690k [677k, 702k] | 900k [845k, 956k] | 3.3 | 12.4 |
+
+- **Crowded fights keep improving** (24 deaths an hour for g19-A, 8 for g20-A, 6 for g21-A, 2.7 for g22-A), **but normal score keeps falling.** The higher death cost did not help anywhere. Predictions wrong.
+- The skills compete inside one network. g21-A stays the best all-round agent, g20-B the best for pure score.
+
+### Round 23: plan (written before running)
+
+Is it the training mix or the size of the network? `python/distill.py` now takes a second teacher for the small arenas (`--teacher-small`), can start from an existing agent (`--init`) and lowers its learning rate
+over the run; there is a new network size `xl` (4.2M parameters, 3.2 times ours), and opponents of different sizes can now play together. `experiments/round23.sh`:
+
+1. Copy g20-B (full-size matches) and g22-A (crowded arenas) into one network: **d23-L** into g21-A's (100M steps), **d23-X** into a new xl network (150M steps).
+2. Train each further with the usual reward in `G-all`, 200M steps: **g23-L** and **g23-X**.
+
+Predicts both copies come within a few percent of each teacher at its own task, and that g23-X keeps normal score while the crowd improves, where g23-L trades one for the other.

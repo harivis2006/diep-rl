@@ -156,7 +156,7 @@ def main():
     ap.add_argument("--pool-fame-every", type=int, default=0, help="also keep the first checkpoint of every block of "
                                                                    "this many steps in the pool for good (0 = off)")
     ap.add_argument("--pool-fixed", default="", help="comma-separated policy files that are always among the active "
-                                                    "past selves (same network size as the learner)")
+                                                    "past selves")
     ap.add_argument("--opp-min-level", type=int, default=0, help="in free-for-all arenas past selves start every life "
                                                                "at a random level from this one to 45 (0 = off)")
     ap.add_argument("--kill-agents-only", type=int, default=0, help="1: the kill reward (w_kill) is not paid for "

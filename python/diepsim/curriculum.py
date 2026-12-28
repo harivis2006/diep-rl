@@ -14,6 +14,7 @@ Tanks in an arena are driven by one of three controllers:
     past self   a frozen earlier checkpoint (no learning; gives the learner varied opponents)
     scripted    the simulator's built-in bots
 """
+import contextlib
 import os
 
 import numpy as np
@@ -293,8 +294,7 @@ class OpponentPool:
     def __init__(self, size=16, n_active=4, seed=0, device="cpu", fame_every=0, fixed=()):
         self.size, self.n_active, self.device = size, n_active, torch.device(device)
         self.fame_every = fame_every
-        # Fixed opponents (e.g. an aggressive earlier policy): always active, never dropped. They
-        # must have the same network size as the learner (opponents are run batched).
+        # Fixed opponents (e.g. an aggressive earlier policy): always active, never dropped.
         self.fixed = [(-1 - k, self._freeze(torch.load(f, map_location="cpu"))) for k, f in enumerate(fixed)]
         self.fame = {}             # step block -> (step, Policy)
         self.members = []          # (step, Policy), oldest first
@@ -386,40 +386,40 @@ def _pool_act_t(self, obs, masks, past_rows, past_arena, out, amp=None):
         a[:, 5:] = 0                      # no stat or upgrade choices from a random opponent
         out[past_rows] = a
         return
-    # One batched pass for all active past selves: their weights are stacked and the network is
-    # vmapped over them, with each one's rows padded to the same count.
+    # One batched pass per network size among the active past selves: the weights of one size are stacked
+    # and the network is vmapped over them, with each one's rows padded to the same count.
     key = (id(past_rows), tuple(st for st, _ in self.active))
     if getattr(self, "_batch_key", None) != key:
         from torch.func import stack_module_state
-        K = len(self.active)
-        slot = past_arena % K
-        groups = [past_rows[slot == k] for k in range(K)]
-        M = max(len(g) for g in groups)
-        idx = torch.zeros((K, M), dtype=torch.long, device=out.device)
-        valid = torch.zeros((K, M), dtype=torch.bool, device=out.device)
-        for k, g in enumerate(groups):
-            idx[k, :len(g)] = g
-            idx[k, len(g):] = past_rows[0]
-            valid[k, :len(g)] = True
-        params, buffers = stack_module_state([pol for _, pol in self.active])
-        self._batch = (idx, valid, params, buffers, self.active[0][1])
+        slot = past_arena % len(self.active)
+        sizes = {}
+        for k, (_, pol) in enumerate(self.active):
+            rows = past_rows[slot == k]
+            if len(rows):
+                sizes.setdefault(tuple(sorted(pol.config.items())), []).append((pol, rows))
+        self._batches = []
+        for members in sizes.values():
+            K, M = len(members), max(len(rows) for _, rows in members)
+            idx = torch.zeros((K, M), dtype=torch.long, device=out.device)
+            valid = torch.zeros((K, M), dtype=torch.bool, device=out.device)
+            for k, (_, rows) in enumerate(members):
+                idx[k, :len(rows)] = rows
+                idx[k, len(rows):] = past_rows[0]
+                valid[k, :len(rows)] = True
+            params, buffers = stack_module_state([pol for pol, _ in members])
+            self._batches.append((idx, valid, params, buffers, members[0][0]))
         self._batch_key = key
-    idx, valid, params, buffers, base = self._batch
     from torch.func import functional_call, vmap
-    K, M = idx.shape
-    with torch.no_grad():
-        def run():
-            return vmap(lambda p, b, x: functional_call(base, (p, b), (x,)))(params, buffers, obs[idx])
-        if amp is not None:
-            with amp:
-                logits, _ = run()
-        else:
-            logits, _ = run()
-        logits = masked_logits([l.float().reshape(K * M, -1) for l in logits], masks[idx].reshape(K * M, -1))
-        a = torch.stack([(torch.log_softmax(l, -1) - torch.log(-torch.log(torch.rand_like(l).clamp_min(1e-20)))).argmax(-1)
-                         for l in logits], 1)
-    v = valid.reshape(-1)
-    out[idx.reshape(-1)[v]] = a[v]
+    for idx, valid, params, buffers, base in self._batches:
+        K, M = idx.shape
+        with torch.no_grad():
+            with amp if amp is not None else contextlib.nullcontext():
+                logits, _ = vmap(lambda p, b, x: functional_call(base, (p, b), (x,)))(params, buffers, obs[idx])
+            logits = masked_logits([l.float().reshape(K * M, -1) for l in logits], masks[idx].reshape(K * M, -1))
+            a = torch.stack([(torch.log_softmax(l, -1) - torch.log(-torch.log(torch.rand_like(l).clamp_min(1e-20)))).argmax(-1)
+                             for l in logits], 1)
+        v = valid.reshape(-1)
+        out[idx.reshape(-1)[v]] = a[v]
 
 
 OpponentPool.act_t = _pool_act_t

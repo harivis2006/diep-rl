@@ -22,6 +22,7 @@ ORDERED = (2, 4, 4)
 SIZES = {
     "small": dict(hidden=256, ent=64, self_dim=128, layers=2),
     "large": dict(hidden=512, ent=128, self_dim=256, layers=3),
+    "xl": dict(hidden=1024, ent=192, self_dim=384, layers=3),
 }
 
 
