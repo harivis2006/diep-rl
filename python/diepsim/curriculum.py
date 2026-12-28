@@ -121,6 +121,10 @@ PHASES = {
         about="Only small crowded arenas: a specialist for close fights, to be copied into the main agent by distill.py.",
         mix={"outclassed": 0.70, "small_ffa": 0.30}, scripted_builds=0,
         gate="last phase"),
+    "G-merge": dict(
+        about="For distill.py with two teachers: most learners in crowded arenas, where a copy loses skill fastest.",
+        mix={"ffa_48": 0.30, "start_48": 0.10, "outclassed": 0.50, "small_ffa": 0.10}, scripted_builds=0,
+        gate="last phase"),
     "H-hunt": dict(
         about="Hunters that are only paid for killing one frozen agent (use --kill-agents-only 2 and --pool-fixed).",
         mix={"hunt": 1.0}, scripted_builds=0,

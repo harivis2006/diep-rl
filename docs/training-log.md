@@ -1378,3 +1378,24 @@ Predicts both copies come within a few percent of each teacher at its own task, 
 `experiments/round24.sh`: the frozen score test on d23-L (20261 and fresh 930012) and its matches with rivals and hunters. Then two specialists, 200M steps each: **n24** from g20-B on full matches and match starts
 (`G-start`), with g20-B twice among its opponents; **c24** from g23-L only in small crowded arenas (new phase `G-small`). Then **d24**: both copied into d23-L (200M steps; g20-B stays the full-size teacher if n24 is not
 better on seed 5150 plus the rival matches). Predicts c24 below 2 deaths an hour in the crowd, n24 level with g20-B, and d24 at about 1.32M with fewer than 3 deaths an hour in the crowd.
+
+### Round 24: results
+
+**d23-L passes the frozen score test with the best pair so far:** 1,347k [1,332k, 1,362k] on seed 20261 with no death in 48 hours, and 1,353k [1,340k, 1,366k] on fresh seed 930012 with 0.06 deaths/h. With 8 g18-B rivals
+711k [702k, 721k], with 24 h19 hunters 1,113k [1,065k, 1,153k]. **It is the new best agent:** at least level with g20-B and g18-B everywhere, and far better in the crowd.
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|
+| n24 (full-size specialist) | 1,249k [1,204k, 1,291k] | **730k [721k, 739k]**, no deaths | | |
+| **c24** (crowd specialist) | | | **0.80** | **66** |
+| d24 (g20-B and c24 copied into d23-L) | still running | still running | 3.4 | 16 |
+
+- **c24 shows how far the crowd can be mastered:** 0.8 deaths an hour and 66 kills per death, close to the 0.5 an hour that the older kill/death test asks for. As predicted.
+- **The copy loses most of it:** d24 dies 3.4 times an hour. Small copying errors cost lives in close fights.
+- n24 was not better than g20-B overall, so g20-B stayed the full-size teacher.
+
+### Round 25: plan (written before running)
+
+`experiments/round25.sh`: **c25**, c24 + 200M steps in small arenas. **n25**, a gentle polish of d23-L (200M steps of `G-score`, learning rate 3e-5, 8 minibatches; opponents now include n24 and d23-L twice).
+Then **d25**, a more faithful copy: d23-L is both the start and the full-size teacher, c25 teaches the crowd, 60% of learners are in crowded arenas (new phase `G-merge`), and by the halfway point the student makes all of its own
+moves. 200M steps. Predicts c25 below 0.5 deaths an hour, d25 near 2 with its normal score unchanged, and n25 within noise of d23-L.
