@@ -1315,3 +1315,22 @@ score, and does better against rivals; B gains 20k to 40k an hour from its start
 
 `experiments/round21.sh`: first the frozen score test on g20-B (20261 and fresh 930010). Then both lessons in one agent: new phase `G-all` (40% full matches, 20% match starts, 35% crowded arenas, 5% farming), 300M steps,
 **g21-A** from g20-A and **g21-B** from g20-B. Same evaluation. Predicts both reach fewer than 6 deaths an hour in the crowd and stay above 1.3M in normal matches, A ahead in the crowd.
+
+### Round 21: results
+
+**g20-B passes the frozen score test:** 1,333k [1,288k, 1,363k] on seed 20261 (0.06 deaths/h) and 1,340k [1,321k, 1,358k] on fresh seed 930010 (0.02 deaths/h).
+
+| Agent | Net points/h (seed 5150) | Deaths/h | First 5 min | With 8 g18-B rivals | Deaths/h | With 24 h19 hunters | Deaths/h | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|---|---|---|---|
+| g20-B | 1,350k [1,334k, 1,365k] | 0.00 | 51k | 709k [699k, 719k] | 0.04 | 1,158k [1,135k, 1,178k] | 0.08 | 40.3 | 0.7 |
+| **g21-A** (from g20-A) | 1,312k [1,299k, 1,325k] | **0.00** | 37k | 709k [696k, 721k] | **0.00** | 1,151k [1,131k, 1,170k] | 0.06 | **6.1** | **8.8** |
+| g21-B (from g20-B) | 1,290k [1,237k, 1,331k] | 0.06 | 43k | 705k [689k, 722k] | 0.02 | 1,122k [1,094k, 1,149k] | 0.15 | 7.7 | 6.3 |
+
+- **g21-A is the best all-round agent.** It did not die in 48 hours of normal play or in 48 hours with 8 strong rivals, matches g20-B against rivals and hunters, and handles the crowded arena far better.
+  It pays about 3% of normal score, mostly from a slower start. For pure score in normal matches g20-B stays slightly ahead.
+- The prediction of fewer than 6 deaths an hour in the crowd was just missed (6.1). g5-C still does much better there (it passed the older test's small map, at most 0.5).
+
+### Round 22: plan (written before running)
+
+`experiments/round22.sh`: the frozen score test on g21-A (20261 and fresh 930011), then 400M steps from g21-A in `G-all`: **g22-A** death cost 30, **g22-B** death cost 100. Same evaluation.
+Predicts both win back some of the start, and B dies less in the crowd but scores a little lower.
