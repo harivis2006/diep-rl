@@ -47,6 +47,7 @@ def main():
     ap.add_argument("--phase", default="D-builds", choices=list(cur.PHASES))
     ap.add_argument("--steps", type=int, default=60_000_000, help="environment steps of data to learn from")
     ap.add_argument("--student-share", type=float, default=0.75, help="share of actions the student picks by the end")
+    ap.add_argument("--teacher-temp", type=float, default=1.0, help="copy the teachers at this temperature: below 1, less random")
     ap.add_argument("--pool-fixed", default="", help="comma-separated policy files that also play as opponents, besides the teacher")
     ap.add_argument("--agents", type=int, default=768)
     ap.add_argument("--threads", type=int, default=6)
@@ -98,7 +99,7 @@ def main():
             l2, v2 = small(o)
             logits = [torch.where(sel.unsqueeze(1), b, a) for a, b in zip(logits, l2)]
             value = torch.where(sel, v2, value)
-        return logits, value
+        return [l.float() / args.teacher_temp for l in logits], value
 
     def pick(logits, masks):
         lps = [torch.log_softmax(l.float(), -1) for l in masked_logits(logits, masks)]

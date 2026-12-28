@@ -1421,3 +1421,23 @@ moves. 200M steps. Predicts c25 below 0.5 deaths an hour, d25 near 2 with its no
 `experiments/round26.sh`: (1) **less random action choice.** The agents pick actions at random by their probabilities. Earlier agents gained nothing on score from a lower temperature, but the present ones were trained with an
 entropy bonus; test d25 at 0.5 and 0 and d23-L at 0.5. The frozen opponents keep temperature 1. (2) **c26**, c25 + 200M steps in the crowd with a death cost of 100 instead of 30. (3) **d26**, d25 copied for 200M more steps among the
 training opponents (new `distill.py --pool-fixed`), with 60% of learners in full-size matches. Predicts a few percent more score at 0.5, c26 near 0.5 deaths an hour, and d26 back at 710k among rivals with about 1 death an hour in the crowd.
+
+### Round 26: results
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h19 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|
+| d23-L, temperature 0.5 | **1,357k [1,345k, 1,370k]** (1: 1,323k) | | | | |
+| d25, temperature 0.5 | 1,314k [1,285k, 1,340k] (1: 1,295k) | | | **0.73** (1: 1.05) | **77** (1: 49) |
+| d25, temperature 0 | 1,263k [1,193k, 1,323k] | | | | |
+| **d26** (d25 copied on among varied opponents) | 1,322k [1,292k, 1,345k] | 681k [659k, 700k] | 1,124k [1,086k, 1,157k] | 1.19 | 43 |
+| c26 (crowd specialist, death cost 100) | | | | 0.95 | 55 |
+
+- **Less random choice helps a little:** at temperature 0.5 both agents score 1 to 3% more, and d25 dies less in the crowd. Each difference alone is within noise. Always taking the most likely action (0) is worse.
+- **d26 wins back part of the loss among rivals** (681k against d25's 664k; d23-L 711k) at the same level elsewhere. Predicted 710k, so only half right.
+- **A higher death cost does not help** in the crowd either (0.95 against c25's 0.75, within noise). Dropped.
+
+### Round 27: plan (written before running)
+
+`experiments/round27.sh`: d26 at temperature 0.5 (score and crowd). **d27**, d26 copied for 200M more steps from d23-L and c25 *at half temperature* (new `distill.py --teacher-temp`), so that the less random play is part of
+the weights. **h27**, a fresh hunter: h19 trained for 200M steps against d26, because the hunters used so far learned against an older agent. Then 24 h27 hunters against d23-L, d26 and d27. Predicts d27 at about 1.33M with 0.8 deaths an
+hour in the crowd, and h27 costing d26 more than h19 does (1,124k), but not below 1M.
