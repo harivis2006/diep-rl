@@ -1357,3 +1357,24 @@ over the run; there is a new network size `xl` (4.2M parameters, 3.2 times ours)
 2. Train each further with the usual reward in `G-all`, 200M steps: **g23-L** and **g23-X**.
 
 Predicts both copies come within a few percent of each teacher at its own task, and that g23-X keeps normal score while the crowd improves, where g23-L trades one for the other.
+
+### Round 23: results
+
+| Agent | Network | Net points/h (seed 5150) | Deaths/h | With 8 g18-B rivals | With 24 h19 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|---|---|
+| g21-A (for comparison) | large | 1,312k [1,299k, 1,325k] | 0.00 | 709k [696k, 721k] | 1,151k [1,131k, 1,170k] | 6.1 | 8.8 |
+| **d23-L** (copy of g20-B and g22-A) | large | **1,323k [1,299k, 1,345k]** | 0.02 | round 24 | round 24 | **3.9** | 13.4 |
+| d23-X (the same copy) | xl | 1,236k [1,172k, 1,289k] | 0.25 | | | 4.4 | 13.3 |
+| g23-L (d23-L + 200M steps) | large | 1,274k [1,247k, 1,299k] | 0.00 | 618k [602k, 632k] | 1,062k [1,038k, 1,086k] | 2.4 | 23.4 |
+| g23-X (d23-X + 200M steps) | xl | 1,141k [1,063k, 1,212k] | 0.00 | 541k [523k, 556k] | 1,001k [949k, 1,051k] | 3.0 | 16.2 |
+
+- **One network of the usual size holds both skills.** The copy d23-L keeps g20-B's normal score within noise (1,323k against 1,350k) and most of g22-A's skill in the crowd (3.9 deaths an hour against 2.7).
+- **It is the mixed training that costs normal score, not the size of the network.** Both copies lost score as soon as they trained on the mix, and the larger network did worse throughout. Prediction wrong;
+  the xl size is dropped. (Its copy was less exact, so it had a harder start.)
+- So: train specialists separately and join them by copying.
+
+### Round 24: plan (written before running)
+
+`experiments/round24.sh`: the frozen score test on d23-L (20261 and fresh 930012) and its matches with rivals and hunters. Then two specialists, 200M steps each: **n24** from g20-B on full matches and match starts
+(`G-start`), with g20-B twice among its opponents; **c24** from g23-L only in small crowded arenas (new phase `G-small`). Then **d24**: both copied into d23-L (200M steps; g20-B stays the full-size teacher if n24 is not
+better on seed 5150 plus the rival matches). Predicts c24 below 2 deaths an hour in the crowd, n24 level with g20-B, and d24 at about 1.32M with fewer than 3 deaths an hour in the crowd.

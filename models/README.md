@@ -27,6 +27,7 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g20-B.pt` | `runs/g20-B` | g19-A + 200M steps with half of the matches cut to their start. **Passes the score test:** 1,333k net points/h (seed 20261), 1,340k (fresh seed 930010), 709k with 8 copies of g18-B; very weak in the small arena |
 | `g21-A.pt` | `runs/g21-A` | g20-A + 300M steps of full matches, match starts and crowded arenas. **Best all-round agent:** **passes the score test** with 1,317k net points/h (seed 20261) and 1,295k (fresh seed 930011), and 709k with 8 copies of g18-B, no death in 48 hours of either; 6 deaths an hour in the small crowded arena |
 | `g22-A.pt` | `runs/g22-A` | g21-A + 400M steps of the same mix. Best in the small crowded arena (2.7 deaths an hour, kill ratio 24), slower in normal matches (1,268k, seed 5150) |
+| `d23-L.pt` | `runs/d23-L` | g20-B (full-size matches) and g22-A (crowded arenas) copied into g21-A's network with `distill.py`, 100M steps. 1,323k net points/h (seed 5150) and 3.9 deaths an hour in the small crowded arena |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
 | `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 | `h19.pt` | `runs/h19` | h16 + 200M steps hunting g18-B. An adversary, not a scorer |
