@@ -23,6 +23,8 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `g15-A.pt` | `runs/g15-A` | g13-C + 200M steps with the hunter h14 among its opponents. **passes the score test** with 1,243k net points/h (seed 20261) and 1,315k (fresh seed 930008), and with 24 hunters in the match it dies a quarter as often as g13-C |
 | `g18-B.pt` | `runs/g18-B` | g15-A + 200M steps against copies of itself and hunters, with a small reward for killing agents. **Best agent so far:** **passes the score test** with 1,343k net points/h (seed 20261) and 1,342k (fresh seed 930009); weak in small crowded arenas; 718k in matches with 8 copies of g15-A (g15-A itself: 620k) |
 | `g19-A.pt` | `runs/g19-A` | g18-B + 200M steps of the same recipe. 1,367k net points/h (seed 5150), within noise of g18-B; not yet run on the frozen test |
+| `g20-A.pt` | `runs/g20-A` | g19-A + 200M steps with a quarter small crowded arenas. 1,319k net points/h (seed 5150); dies a third as often as g19-A in the small arena |
+| `g20-B.pt` | `runs/g20-B` | g19-A + 200M steps with half of the matches cut to their start. 1,350k net points/h (seed 5150) without a death in 48 hours, 709k with 8 copies of g18-B; very weak in the small arena |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
 | `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 | `h19.pt` | `runs/h19` | h16 + 200M steps hunting g18-B. An adversary, not a scorer |

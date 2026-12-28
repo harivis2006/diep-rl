@@ -1298,3 +1298,20 @@ for A, a normal score near 1.3M for both, and B no better than A.
 
 Evaluation: seed 5150 (score and the 5-minute mark); 8 copies of g18-B; 24 h19 hunters; the small arena for 1 hour, with g19-A as the baseline. Predicts A dies far less in the small arena at a small cost in normal
 score, and does better against rivals; B gains 20k to 40k an hour from its start.
+
+### Round 20: results
+
+| Agent | Net points/h (seed 5150) | Deaths/h | First 5 min | With 8 g18-B rivals | With 24 h19 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|---|---|
+| g19-A (start) | 1,367k [1,353k, 1,381k] | 0.08 | 45k | 677k [646k, 704k] | 1,125k [1,077k, 1,165k] | 23.7 | 1.4 |
+| g20-A (crowded arenas) | 1,319k [1,303k, 1,334k] | 0.02 | 45k | 674k [648k, 698k] | 1,062k [1,022k, 1,100k] | **8.0** | **6.0** |
+| **g20-B** (match starts) | 1,350k [1,334k, 1,365k] | **0.00** | **51k** | **709k [699k, 719k]** | 1,158k [1,135k, 1,178k] | 40.3 | 0.7 |
+
+- **g20-B did not die once in 48 hours of normal play** and does best against rivals. Its start gained only 6k points, less than predicted, and its hourly score is level with g19-A.
+- **g20-A dies a third as often in the crowded arena,** at a cost of about 3.5% in normal score. It did not help against rivals. The arena is still far from g5-C's level there.
+- The two skills pull apart: g20-B is the worst of the three in the crowd.
+
+### Round 21: plan (written before running)
+
+`experiments/round21.sh`: first the frozen score test on g20-B (20261 and fresh 930010). Then both lessons in one agent: new phase `G-all` (40% full matches, 20% match starts, 35% crowded arenas, 5% farming), 300M steps,
+**g21-A** from g20-A and **g21-B** from g20-B. Same evaluation. Predicts both reach fewer than 6 deaths an hour in the crowd and stay above 1.3M in normal matches, A ahead in the crowd.

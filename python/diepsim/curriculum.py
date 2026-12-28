@@ -112,6 +112,10 @@ PHASES = {
         about="G-score with half of the matches cut to the first six minutes, for a faster climb to level 45.",
         mix={"ffa_48": 0.45, "start_48": 0.50, "farm": 0.05}, scripted_builds=0,
         gate="last phase"),
+    "G-all": dict(
+        about="Full-size matches, match starts and crowded arenas together.",
+        mix={"ffa_48": 0.40, "start_48": 0.20, "small_ffa": 0.10, "outclassed": 0.25, "farm": 0.05}, scripted_builds=0,
+        gate="last phase"),
     "H-hunt": dict(
         about="Hunters that are only paid for killing one frozen agent (use --kill-agents-only 2 and --pool-fixed).",
         mix={"hunt": 1.0}, scripted_builds=0,
