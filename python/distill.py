@@ -6,7 +6,7 @@ scratch would take billions of steps to get back to the teacher's level; this ta
 
 The games are played by a mix of the two: at first the teacher picks the learners' actions;
 later the student picks a growing share of them, so the student also learns what the teacher
-would do in the situations its own mistakes lead to (DAgger). Opponents are the teacher.
+would do in the situations its own mistakes lead to (DAgger). Opponents are the teacher and any --pool-fixed.
 
 With --teacher-small, a second teacher is copied in the small crowded arenas, and --init continues from an
 existing student.
@@ -47,6 +47,7 @@ def main():
     ap.add_argument("--phase", default="D-builds", choices=list(cur.PHASES))
     ap.add_argument("--steps", type=int, default=60_000_000, help="environment steps of data to learn from")
     ap.add_argument("--student-share", type=float, default=0.75, help="share of actions the student picks by the end")
+    ap.add_argument("--pool-fixed", default="", help="comma-separated policy files that also play as opponents, besides the teacher")
     ap.add_argument("--agents", type=int, default=768)
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--horizon", type=int, default=32)
@@ -72,7 +73,8 @@ def main():
     print(f"teacher {n_t:,} params -> student ({args.size}) {n_s:,} params")
 
     env = cur.MultiEnv(args.phase, agents=args.agents, threads=args.threads, seed=args.seed)
-    pool = cur.OpponentPool(1, 1, args.seed, device=dev)
+    fixed = [f for f in args.pool_fixed.split(",") if f]
+    pool = cur.OpponentPool(1, 1 + len(fixed), args.seed, device=dev, fixed=fixed)
     pool.add(0, teacher.state_dict())
     N, T = len(env.learner_rows), args.horizon
     L = torch.from_numpy(env.learner_rows).to(dev)

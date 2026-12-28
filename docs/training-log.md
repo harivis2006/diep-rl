@@ -1400,3 +1400,24 @@ better on seed 5150 plus the rival matches). Predicts c24 below 2 deaths an hour
 `experiments/round25.sh`: **c25**, c24 + 200M steps in small arenas. **n25**, a gentle polish of d23-L (200M steps of `G-score`, learning rate 3e-5, 8 minibatches; opponents now include n24 and d23-L twice).
 Then **d25**, a more faithful copy: d23-L is both the start and the full-size teacher, c25 teaches the crowd, 60% of learners are in crowded arenas (new phase `G-merge`), and by the halfway point the student makes all of its own
 moves. 200M steps. Predicts c25 below 0.5 deaths an hour, d25 near 2 with its normal score unchanged, and n25 within noise of d23-L.
+
+### Round 25: results
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h19 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|
+| d23-L (for comparison) | 1,323k [1,299k, 1,345k] | 711k [702k, 721k] | 1,113k [1,065k, 1,153k] | 3.9 | 13.4 |
+| n25 (gentle polish of d23-L) | 1,288k [1,262k, 1,310k] | 713k [697k, 729k] | | | |
+| c25 (crowd specialist) | | | | 0.75 | 70 |
+| **d25** (faithful copy of d23-L and c25) | 1,295k [1,252k, 1,331k] | **664k [642k, 681k]** | 1,157k [1,132k, 1,180k] | **1.05** | **49** |
+
+- **The more faithful copy works:** d25 keeps nearly all of c25's skill in the crowd (1.05 deaths an hour against d23-L's 3.9, 49 kills per death), better than the predicted 2, with its normal score unchanged within noise.
+  The final copying error was 0.08 against 0.21 for d23-L.
+- **It costs score among strong rivals** (664k against 711k). While copying, its only frozen opponent was d23-L, and only 40% of learners were in full-size matches.
+- c25 and n25 did not improve on what they started from. 200M more steps of the same training no longer help; c25 missed the predicted 0.5 deaths an hour.
+- d23-L stays the best agent for the main score; d25 is the best all-round.
+
+### Round 26: plan (written before running)
+
+`experiments/round26.sh`: (1) **less random action choice.** The agents pick actions at random by their probabilities. Earlier agents gained nothing on score from a lower temperature, but the present ones were trained with an
+entropy bonus; test d25 at 0.5 and 0 and d23-L at 0.5. The frozen opponents keep temperature 1. (2) **c26**, c25 + 200M steps in the crowd with a death cost of 100 instead of 30. (3) **d26**, d25 copied for 200M more steps among the
+training opponents (new `distill.py --pool-fixed`), with 60% of learners in full-size matches. Predicts a few percent more score at 0.5, c26 near 0.5 deaths an hour, and d26 back at 710k among rivals with about 1 death an hour in the crowd.
