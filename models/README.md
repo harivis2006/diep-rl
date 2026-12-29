@@ -38,6 +38,8 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `e29-B.pt` | `runs/e29-B` | d26c + 200M steps of the mix without an entropy bonus. **Best agent for everything.** Passes the score test with 1,332k (seed 20261) and 1,344k (fresh seed 930017), best against 24 h27 hunters (1,057k), 1.1 deaths an hour in the small crowded arena |
 | `s31-A.pt` | `runs/s31-A` | Average of the weights of d23-L (at temperature 0.5), e29-A and e30 (`tools/average.py`). Passes the score test with 1,328k (seed 20261) and 1,344k (fresh seed 930017); 745k among 8 copies of g18-B |
 | `c30.pt` | `runs/c30` | Best crowd specialist: 0.42 deaths an hour in the small arena. Not meant for full-size maps |
+| `d32.pt` | `runs/d32` | e29-B with crowd specialist c30 copied in: 0.58 deaths an hour in the small arena, but 648k among 8 copies of g18-B. d26c is the better choice for the same safety |
+| `h32.pt` | `runs/h32` | Strongest hunter: h27 + 200M steps against e29-B. 24 of them cut e29-B to 971k |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
 | `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 | `h19.pt` | `runs/h19` | h16 + 200M steps hunting g18-B. An adversary, not a scorer |

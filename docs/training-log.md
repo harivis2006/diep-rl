@@ -1560,3 +1560,18 @@ against the simulator (`test_rawobs_aim_targets_match_c`). It has not yet been r
 Normal score is flat, so this round goes for the two places where the agents still differ: survival in the crowd and hunters. `experiments/round32.sh`: **d32**, e29-B with the crowd specialist c30 copied in, using the settings that kept most
 of the specialist's skill in d25 (`G-merge`, 60% of learners in crowded arenas; d24 and d30 used `G-all` and lost it), 200M steps. **h32**, a fresh hunter: h27 + 200M steps against e29-B, no entropy bonus. Then d32 on seed 5150, with
 rivals, in the crowd and against h27; and 24 h32 hunters against d32, e29-B, d26c and s31-A. Predicts d32 at about 0.6 deaths an hour in the crowd (e29-B: 1.1, c30: 0.4) with its other scores unchanged, and h32 costing e29-B 25 to 30%.
+
+### Round 32: results
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h27 hunters | With 24 h32 hunters | Small arena, 1 h: deaths/h |
+|---|---|---|---|---|---|
+| e29-B | 1,345k [1,328k, 1,363k] | 697k [678k, 714k] | 1,057k [1,035k, 1,078k] | 971k [915k, 1,022k] | 1.12 |
+| d26c | 1,319k [1,286k, 1,347k] | 689k [673k, 705k] | 992k [951k, 1,027k] | 1,012k [973k, 1,049k] | 0.61 |
+| s31-A | 1,344k [1,313k, 1,371k] | **745k [732k, 758k]** | | **1,083k [1,059k, 1,105k]** | |
+| **d32** (e29-B with c30 copied in) | 1,310k [1,270k, 1,346k] | 648k [639k, 657k] | 1,044k [1,016k, 1,071k] | 980k [922k, 1,033k] | **0.58** |
+
+- **d32 does what was predicted in the crowd** (0.58 deaths an hour, 87 kills per death) and did not die once in its 48 hours of normal play, of matches with rivals or of matches with h27. **It pays for it with 7% less score among
+  rivals**, the same trade as d25. d26c already offers the same safety with more score there, so d32 replaces nothing.
+- **h32 is hardest on the agent it learned against:** it costs e29-B 28% of its score (predicted 25 to 30%), d26c 23% and s31-A 19%. No agent falls below 970k or dies more than 0.27 times an hour.
+- s31-A, never measured against hunters before, is the best against h32. Its small-arena result is still missing.
+- The picture is a trade between crowd safety and score among rivals, not a missing skill. The GPU is off; no further round is planned until there is a new idea or a playtest shows a weakness.
