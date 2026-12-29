@@ -1554,3 +1554,9 @@ The finalists on one fresh seed (930016), not used to pick any of them, next to 
 
 **The play bridge** (`bridge/`) now supports the aim-at-target actions that every agent since the network change uses, so the current agents can be played against on a self-hosted diepcustom server. The choice of target is tested
 against the simulator (`test_rawobs_aim_targets_match_c`). It has not yet been run inside diepcustom itself.
+
+### Round 32: plan (written before running)
+
+Normal score is flat, so this round goes for the two places where the agents still differ: survival in the crowd and hunters. `experiments/round32.sh`: **d32**, e29-B with the crowd specialist c30 copied in, using the settings that kept most
+of the specialist's skill in d25 (`G-merge`, 60% of learners in crowded arenas; d24 and d30 used `G-all` and lost it), 200M steps. **h32**, a fresh hunter: h27 + 200M steps against e29-B, no entropy bonus. Then d32 on seed 5150, with
+rivals, in the crowd and against h27; and 24 h32 hunters against d32, e29-B, d26c and s31-A. Predicts d32 at about 0.6 deaths an hour in the crowd (e29-B: 1.1, c30: 0.4) with its other scores unchanged, and h32 costing e29-B 25 to 30%.
