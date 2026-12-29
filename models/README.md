@@ -32,8 +32,10 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `n24.pt` | `runs/n24` | g20-B + 200M steps. Best among strong rivals (730k with 8 copies of g18-B), slower in normal matches (1,249k, seed 5150) |
 | `d25.pt` | `runs/d25` | d23-L and crowd specialist c25 copied faithfully into one network. 1,295k net points/h (seed 5150), 1.05 deaths an hour and 49 kills per death in the small crowded arena; 664k among 8 copies of g18-B (d23-L: 711k) |
 | `d26.pt` | `runs/d26` | d25 copied for 200M more steps among varied opponents. 1,322k net points/h (seed 5150), 1.2 deaths an hour and 43 kills per death in the small crowded arena, 681k among 8 copies of g18-B |
-| `d26c.pt` | `runs/d26c` | **Best all-round agent:** d26 acting at temperature 0.5 (`tools/cool.py`). Passes the score test with 1,314k net points/h (seed 20261) and 1,311k (fresh seed 930013); 0.6 deaths an hour and 89 kills per death in the small crowded arena |
+| `d26c.pt` | `runs/d26c` | **Safest agent:** d26 acting at temperature 0.5 (`tools/cool.py`). Passes the score test with 1,314k net points/h (seed 20261) and 1,311k (fresh seed 930013); 0.6 deaths an hour and 89 kills per death in the small crowded arena. Also passes the small-arena part of the older kill/death test (0.36 and 0.26 deaths/h, 142 and 191 kills per death) |
 | `h27.pt` | `runs/h27` | Hunter: h19 + 200M steps against d26. 24 of them in a match cut d26 to 1,030k |
+| `e29-A.pt` | `runs/e29-A` | d23-L at temperature 0.5 + 200M steps without an entropy bonus. 1,349k net points/h (seed 5150) and the best among rivals (740k with 8 copies of g18-B) |
+| `e29-B.pt` | `runs/e29-B` | d26c + 200M steps of the mix without an entropy bonus. 1,345k (seed 5150), best against 24 h27 hunters (1,057k), 1.1 deaths an hour in the small crowded arena |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
 | `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 | `h19.pt` | `runs/h19` | h16 + 200M steps hunting g18-B. An adversary, not a scorer |

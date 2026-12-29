@@ -1482,3 +1482,26 @@ score, round 29 copies it together with c25. Predicts both frozen seeds near 1.3
 `experiments/round29.sh`, no entropy bonus, learning rate 5e-5, 200M steps each, ordinary opponents (one h27): **e29-A** from d23-L at temperature 0.5 on full-size matches (`G-score`); **e29-B** from d26c on the mix (`G-all`).
 Earlier the same training with the bonus lost score each time (n25, g23-L). Predicts that A holds or slightly beats d23-L at 0.5 (1,357k) and that B keeps its normal score. If both still lose score, the bonus was not the reason,
 and further PPO from these agents has nothing left to give.
+
+### Round 29: results
+
+**The entropy bonus was the reason that further training lost score.** Without it, the same training holds or improves everything measured on full-size maps:
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h27 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|
+| d23-L | 1,323k [1,299k, 1,345k] (temperature 0.5: 1,357k) | 711k [702k, 721k] | 974k [945k, 1,004k] | 3.9 | 13 |
+| d26c | 1,319k [1,286k, 1,347k] | 689k [673k, 705k] | 992k [951k, 1,027k] | **0.61** | **89** |
+| **e29-A** (from d23-L, full-size matches) | **1,349k [1,334k, 1,362k]**, no deaths | **740k [721k, 757k]** | 1,008k [967k, 1,044k] | | |
+| **e29-B** (from d26c, the mix) | 1,345k [1,328k, 1,363k] | 697k [678k, 714k] | **1,057k [1,035k, 1,078k]** | 1.12 | 62 |
+
+- With the bonus the same steps cost 35k (n25) and 49k (g23-L). e29-A is level with d23-L at half temperature in normal matches and the best among rivals so far; e29-B is the best against hunters.
+- e29-B lost some of d26c's safety in the crowd (1.12 against 0.61 deaths an hour).
+- Most conclusions of rounds 11 to 28 of the form "more training does not help" were made with the bonus on, so they may not hold without it.
+
+**d26c on the older kill/death test:** the small arena **passes on both seeds**, 0.36 deaths an hour and 142 kills per death [109, 191] on 20261, 0.26 and 191 [145, 263] on fresh 930014. The full-size map does not pass
+(selection seed 5150): 0.01 deaths an hour, but only 0.03 kills of frozen agents an hour against the 5 asked for, because farming pays far more than chasing. That test is a side measure now.
+
+### Round 30: plan (written before running)
+
+`experiments/round30.sh`, no entropy bonus: **e30**, e29-A + 200M steps on full-size matches; **c30**, c25 at half temperature + 200M steps in the crowd. Then **d30**: the better of e29-A and e30, and c30, copied into e29-B
+(200M steps). Also e29-B and c25 at half temperature in the crowd. Predicts e30 at 1.36M and 750k among rivals, c30 below 0.4 deaths an hour in the crowd, and d30 at 1.34M with about 0.6 deaths an hour there.
