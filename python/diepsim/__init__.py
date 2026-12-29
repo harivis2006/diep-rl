@@ -167,7 +167,7 @@ def tank_table():
     """
     out = []
     buf = (ctypes.c_float * 16)()
-    bb = (ctypes.c_float * 8)()
+    bb = (ctypes.c_float * 9)()
     tb = (ctypes.c_float * 6)()
     for i in range(_lib.diep_n_tank_ids()):
         _lib.diep_tank_info(i, buf)
@@ -178,7 +178,7 @@ def tank_table():
         barrels = []
         for b in range(int(v[14])):
             _lib.diep_barrel_info(i, b, bb)
-            barrels.append(dict(angle=bb[0], offset=bb[1], distance=bb[2], size=bb[3], width=bb[4], type=int(bb[5])))
+            barrels.append(dict(angle=bb[0], offset=bb[1], distance=bb[2], size=bb[3], width=bb[4], type=int(bb[5]), bullet_speed=bb[8]))
         _lib.diep_turret_info(i, tb)
         turrets = dict(count=int(tb[0]), ring=bool(tb[1]), offset=tb[2], base_size=tb[3], barrel_size=tb[4],
                        barrel_width=tb[5]) if tb[0] else None

@@ -49,6 +49,50 @@ def test_rawobs_matches_c():
     print(f"ok raw-state observations match the simulator ({checked} checks, max diff {worst:.1e})")
 
 
+def follow(ents, players, pi, act):
+    """The mouse position the bridge computes for an aim-at-target action (preTick in bridge/AgentBridge.ts), or None."""
+    aid, lead = rawobs.aim_target(ents, players, pi, act)
+    E, P = rawobs.E, rawobs.P
+    if aid < 0:
+        return None
+    c, t = ents[ents[:, E["id"]] == aid][0], ents[ents[:, E["id"]] == players[pi, P["ent"]]][0]
+    if c[E["death_frame"]] >= 0 or c[E["opacity"]] <= 0:
+        return None
+    x, y = c[E["x"]], c[E["y"]]
+    for _ in range(2 if lead else 0):
+        ticks = np.hypot(x - t[E["x"]], y - t[E["y"]]) / lead
+        x, y = c[E["x"]] + c[E["vx"]] * ticks, c[E["y"]] + c[E["vy"]] * ticks
+    return x, y
+
+
+def test_rawobs_aim_targets_match_c():
+    """Aim-at-target actions worked out from raw state put the mouse where the simulator puts it."""
+    env = ds.VecEnv(n_envs=1, seed=4, n_agents=8, n_bots=4, arena_size=3000.0, n_shapes=60, spawn_level=45)
+    env.reset(4)
+    rng = np.random.default_rng(2)
+    P, hits, kept, worst = rawobs.P, 0, 0, 0.0
+    tanks = set()
+    for _ in range(400):
+        ents, players = (a.copy() for a in env.export_state())
+        act = ds.random_actions(env.masks, rng)
+        act[:, 1] = rng.integers(ds.N_AIM_DIRS, ds.ACTION_DIMS[1], len(act))
+        env.view_begin(act)
+        after = env.export_state()[1]
+        for pi in range(env.n_agents):
+            if players[pi, P["ent"]] < 0 or act[pi, 6] or act[pi, 5]:     # an upgrade changes the bullet speed at once
+                continue
+            m = follow(ents, players, pi, act[pi, 1]) or (players[pi, P["mx"]], players[pi, P["my"]])
+            worst = max(worst, abs(m[0] - after[pi, P["mx"]]), abs(m[1] - after[pi, P["my"]]))
+            hits += rawobs.aim_target(ents, players, pi, act[pi, 1])[0] >= 0
+            kept += rawobs.aim_target(ents, players, pi, act[pi, 1])[0] < 0
+            tanks.add(int(players[pi, P["tank"]]))
+        for k in range(env.config.frameskip):
+            env.view_tick(k)
+        env.view_end()
+    assert worst < 0.05 and hits > 500 and kept > 20 and len(tanks) > 10, (worst, hits, kept, len(tanks))
+    print(f"ok aim-at-target actions match the simulator ({hits} targets, {len(tanks)} tanks, max diff {worst:.1e})")
+
+
 def test_manual_input():
     env = ds.VecEnv(n_envs=1, seed=5, n_agents=1, n_bots=0, arena_size=3000.0, n_shapes=10, max_ticks=0)
     env.reset(5)
@@ -201,6 +245,7 @@ if __name__ == "__main__":
     test_replay_roundtrip_and_seek()
     test_view_stepping_matches_step()
     test_rawobs_matches_c()
+    test_rawobs_aim_targets_match_c()
     test_manual_input()
     test_runlog_and_store()
     test_training_options()

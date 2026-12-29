@@ -23,8 +23,10 @@ make serve
 Start diepcustom with agents in another:
 
 ```bash
-DIEPRL_AGENTS=4 npm run server
+DIEPRL_AGENTS=4 DIEPRL_RUN=e29-B npm run server
 ```
+
+`tools/restore_models.sh` puts the agents worth playing against into `runs/`: `e29-B` (fast farming, best against hunters), `s31-A` (best among strong rivals) and `d26c` (dies least in a crowd).
 
 Open `http://127.0.0.1:8080`, choose **FFA**, and spawn. The agents appear on the scoreboard as `agent 1`, `agent 2` and so on. The Watch page of the app shows whether the bridge is connected.
 
@@ -43,4 +45,6 @@ Open `http://127.0.0.1:8080`, choose **FFA**, and spawn. The agents appear on th
 - Actions arrive one or two ticks after the state was sent, which acts as a small reaction delay.
 - The observations are built from diepcustom's state by `python/diepsim/rawobs.py`. That builder is tested against the simulator's own observations; the mapping from diepcustom's entities to the same tables (in `AgentBridge.ts`) has been checked by running it, not by an automated comparison.
 - The client page diepcustom serves downloads the original game client from the game's own servers. Use it on your own machine with people who know they are playing against agents. Do not point agents at public servers: the game's rules ban bots.
+- Agents aim either in one of 32 directions or at one of the nearest tanks and shapes. The policy server names the target (`rawobs.aim_target`, tested against the simulator) and the plugin keeps the mouse on it, leading it by the bullet speed.
+  The plugin's part was checked in a small stand-in game with moving shapes, not yet inside diepcustom.
 - `python bridge/install.py ../diepcustom --remove` takes the bridge out again.

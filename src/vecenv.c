@@ -326,7 +326,7 @@ void diep_tank_info(int id, float *out) {
 void diep_barrel_info(int tank, int b, float *out) {
     const BarrelDef *bd = bdef(tank, b);
     out[0] = bd->angle; out[1] = bd->offset; out[2] = bd->distance; out[3] = bd->size; out[4] = bd->width;
-    out[5] = (float)bd->btype; out[6] = bd->delay; out[7] = bd->reload;
+    out[5] = (float)bd->btype; out[6] = bd->delay; out[7] = bd->reload; out[8] = bd->b_speed;
 }
 
 /* Auto turrets of a tank, for drawing. out: count, on_ring, mount offset as a fraction of the body

@@ -42,7 +42,8 @@ const FRAMESKIP = parseInt(process.env.DIEPRL_FRAMESKIP || "4");
 const MOVE_DX = [0, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2, 0, Math.SQRT1_2];
 const MOVE_DY = [0, 0, Math.SQRT1_2, 1, Math.SQRT1_2, 0, -Math.SQRT1_2, -1, -Math.SQRT1_2];
 const AIM_DISTS = [150, 400, 800, 1500];
-const N_AIM = 32;
+const N_AIM = 32;             // aim actions 0..31 are fixed directions; higher ones follow an entity the server names
+const VIEW_HALF_W = 960, VIEW_HALF_H = 540;   // half the 16:9 screen, before the tank's field of view
 const SHAPE_IDS: Record<string, number> = { square: 0, triangle: 1, pentagon: 2, alphaPentagon: 3 };
 
 interface Agent {
@@ -51,6 +52,10 @@ interface Agent {
     tank: TankBody | null;
     inputs: Inputs;
     action: number[];            // move, aim, aim_dist, fire, repel
+    aimAt: any;                  // entity an aim-at-target action follows until the next decision, or null
+    aimHash: number;             // its hash when it was picked: ids are reused, and a deleted entity has hash 0
+    leadSpeed: number;           // bullet speed to lead it by; 0 points straight at it
+    mouse: { x: number, y: number };
     kills: number;
     respawnLevel: number;
     lastLevel: number;
@@ -62,7 +67,7 @@ export function attach(game: GameServer) {
     const agents: Agent[] = [];
     for (let i = 0; i < N_AGENTS; i++) {
         agents.push({ name: `agent ${i + 1}`, camera: null, tank: null, inputs: new Inputs(), action: [0, 0, 0, 0, 0],
-                      kills: 0, respawnLevel: 1, lastLevel: 1, spawnTick: 0 });
+                      aimAt: null, aimHash: 0, leadSpeed: 0, mouse: { x: 0, y: 0 }, kills: 0, respawnLevel: 1, lastLevel: 1, spawnTick: 0 });
     }
     let pending = false;
     let warned = 0;
@@ -86,6 +91,7 @@ export function attach(game: GameServer) {
             onKill(entity, weapon);
         };
         a.camera = camera; a.tank = tank; a.kills = 0; a.action = [0, 0, 0, 0, 0]; a.spawnTick = game.tick;
+        a.aimAt = null; a.mouse = { x, y };
     }
 
     function kindOf(e: any): number {
@@ -166,8 +172,27 @@ export function attach(game: GameServer) {
                  run: process.env.DIEPRL_RUN || null, checkpoint: process.env.DIEPRL_CKPT || null };
     }
 
-    function applyDecision(a: Agent, d: any) {
+    /** Move the mouse as the simulator does (aim_follow in src/diep.h): to where a bullet fired now would meet
+     *  the followed entity. If it is gone, dying, invisible or off the screen the mouse stays where it was. */
+    function follow(a: Agent, tank: TankBody) {
+        const e = a.aimAt;
+        if (!e || e.hash === 0 || e.hash !== a.aimHash || e.deletionAnimation || e.styleData.values.opacity <= 0) return;
+        const cam = a.camera!.cameraData.values, p = e.positionData.values, me = tank.positionData.values;
+        const size = e.physicsData.values.size;
+        if (Math.abs(p.x - cam.cameraX) - size > VIEW_HALF_W / cam.FOV || Math.abs(p.y - cam.cameraY) - size > VIEW_HALF_H / cam.FOV) return;
+        let x = p.x, y = p.y;
+        for (let i = 0; i < 2 && a.leadSpeed > 0; i++) {
+            const ticks = Math.hypot(x - me.x, y - me.y) / a.leadSpeed;
+            x = p.x + e.velocity.x * ticks;
+            y = p.y + e.velocity.y * ticks;
+        }
+        a.mouse = { x, y };
+    }
+
+    function applyDecision(a: Agent, d: any, seen: Map<number, [any, number]>) {
         a.action = [d.move | 0, d.aim | 0, d.aim_dist | 0, d.fire ? 1 : 0, d.repel ? 1 : 0];
+        [a.aimAt, a.aimHash] = seen.get(d.aim_id) ?? [null, 0];
+        a.leadSpeed = d.lead_speed || 0;
         const tank = a.tank, camera = a.camera;
         if (!tank || !camera || !Entity.exists(tank) || tank.deletionAnimation) return;
         const cam = camera.cameraData;
@@ -185,11 +210,15 @@ export function attach(game: GameServer) {
     async function decide() {
         pending = true;
         try {
+            const state = snapshot();
+            // the reply names entities by id; remember which entity each id meant when the state was sent
+            const seen = new Map<number, [any, number]>();
+            for (const [id] of state.ents) { const e = game.entities.inner[id] as any; seen.set(id, [e, e.hash]); }
             const res = await fetch(URL_ACT, { method: "POST", headers: { "Content-Type": "application/json" },
-                                              body: JSON.stringify(snapshot()) });
+                                              body: JSON.stringify(state) });
             if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
             const out: any = await res.json();
-            out.actions.forEach((d: any, i: number) => { if (agents[i]) applyDecision(agents[i], d); });
+            out.actions.forEach((d: any, i: number) => { if (agents[i]) applyDecision(agents[i], d, seen); });
         } catch (err) {
             if (warned++ % 250 === 0) console.log(`[diep-rl] policy server not answering at ${URL_ACT}: ${err}`);
         } finally {
@@ -210,9 +239,14 @@ export function attach(game: GameServer) {
                 continue;
             } else continue;
             const tank = a.tank!, [mv, aim, dist, fire, repel] = a.action;
-            const ang = (aim % N_AIM) * (2 * Math.PI / N_AIM), r = AIM_DISTS[dist] ?? 400;
+            if (aim >= N_AIM) {
+                follow(a, tank);
+            } else {
+                const ang = aim * (2 * Math.PI / N_AIM), r = AIM_DISTS[dist] ?? 400;
+                a.mouse = { x: tank.positionData.values.x + Math.cos(ang) * r, y: tank.positionData.values.y + Math.sin(ang) * r };
+            }
             a.inputs.movement.set({ x: MOVE_DX[mv] ?? 0, y: MOVE_DY[mv] ?? 0 });
-            a.inputs.mouse.set({ x: tank.positionData.values.x + Math.cos(ang) * r, y: tank.positionData.values.y + Math.sin(ang) * r });
+            a.inputs.mouse.set(a.mouse);
             a.inputs.flags = (fire ? 1 : 0) | (repel ? 128 : 0);
         }
         if (game.tick % FRAMESKIP === 0 && !pending) decide();

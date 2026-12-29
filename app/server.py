@@ -268,7 +268,8 @@ def bridge_act(state: BridgeState):
     for i in range(n):
         ups = rawobs.supported_upgrades(players[i, ds.PL_COLS.index("tank")])
         u = int(a[i, 6]) - 1
-        out.append(dict(move=int(a[i, 0]), aim=int(a[i, 1]), aim_dist=int(a[i, 2]), fire=int(a[i, 3]),
+        aim_id, lead = rawobs.aim_target(ents, players, i, a[i, 1])
+        out.append(dict(move=int(a[i, 0]), aim=int(a[i, 1]), aim_id=aim_id, lead_speed=lead, aim_dist=int(a[i, 2]), fire=int(a[i, 3]),
                         repel=int(a[i, 4]), stat=int(a[i, 5]) - 1, upgrade_to=(ups[u] if 0 <= u < len(ups) else -1)))
     _bridge["last"] = dict(time=time.time(), tick=state.tick, agents=n, policy=label, entities=len(ents),
                            players=len(players))
