@@ -1505,3 +1505,23 @@ and further PPO from these agents has nothing left to give.
 
 `experiments/round30.sh`, no entropy bonus: **e30**, e29-A + 200M steps on full-size matches; **c30**, c25 at half temperature + 200M steps in the crowd. Then **d30**: the better of e29-A and e30, and c30, copied into e29-B
 (200M steps). Also e29-B and c25 at half temperature in the crowd. Predicts e30 at 1.36M and 750k among rivals, c30 below 0.4 deaths an hour in the crowd, and d30 at 1.34M with about 0.6 deaths an hour there.
+
+### Round 30: results so far
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|
+| e30 (e29-A + 200M steps) | 1,281k [1,228k, 1,321k] | 718k [707k, 729k] | | |
+| e29-B at temperature 0.5 | | | 1.22 | 60 |
+| c25 at temperature 0.5 | | | 0.47 | 123 |
+| **c30** (that + 200M steps) | | | **0.42** | 114 |
+
+- **Correction to round 29:** the same training from e29-A lost score this time (1,281k against 1,349k, partly overlapping). So leaving out the entropy bonus does not reliably protect the score, and "the entropy bonus was the reason"
+  was too strong. Runs of the same recipe differ by some 40k to 70k, and picking the best of many on seed 5150 flatters the winner.
+- Half temperature helped agents trained with the bonus (c25: 0.75 to 0.47) and not e29-B, which was already trained without it.
+- c30 is the best crowd specialist, below the 0.5 deaths an hour asked for, but barely better than where it started.
+
+### Round 31: plan (written before running)
+
+No training; `experiments/round31.sh` looks for gains and sorts out noise. (1) The frozen score test on **e29-A** (20261 and fresh 930015). (2) **Averaged weights** (new `tools/average.py`): the agents share an ancestor, and
+averaging often cancels the noise of single runs. s31-A = d23-L (at 0.5), e29-A, e30; s31-B = e29-A, e29-B; s31-C = e29-A, e29-B, d30. Seed 5150, rivals, crowd. (3) The finalists d23-L (at 0.5), e29-A, e29-B, d26c, s31-A and s31-B
+together on one fresh seed (930016), to compare them without the choice having been made on it. Predicts that the averages work (no collapse), with a gain of at most 2%, and that all finalists lie within 40k of each other.
