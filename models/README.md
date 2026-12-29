@@ -36,6 +36,8 @@ Trained weights worth keeping. Everything else under `runs/` (checkpoints, metri
 | `h27.pt` | `runs/h27` | Hunter: h19 + 200M steps against d26. 24 of them in a match cut d26 to 1,030k |
 | `e29-A.pt` | `runs/e29-A` | d23-L at temperature 0.5 + 200M steps without an entropy bonus. 1,349k net points/h (seed 5150) and the best among rivals (740k with 8 copies of g18-B) |
 | `e29-B.pt` | `runs/e29-B` | d26c + 200M steps of the mix without an entropy bonus. 1,345k (seed 5150), best against 24 h27 hunters (1,057k), 1.1 deaths an hour in the small crowded arena |
+| `s31-A.pt` | `runs/s31-A` | Average of the weights of d23-L (at temperature 0.5), e29-A and e30 (`tools/average.py`). 1,360k net points/h on fresh seed 930016 and 745k among 8 copies of g18-B |
+| `c30.pt` | `runs/c30` | Best crowd specialist: 0.42 deaths an hour in the small arena. Not meant for full-size maps |
 | `h14.pt` | `runs/h14` | The first hunter: g11-C with the build choices reset + 200M steps paid only for killing g13-C. An adversary for training and testing, not a scorer |
 | `h16.pt` | `runs/h16` | h14 + 200M steps hunting g15-A. An adversary, not a scorer |
 | `h19.pt` | `runs/h19` | h16 + 200M steps hunting g18-B. An adversary, not a scorer |

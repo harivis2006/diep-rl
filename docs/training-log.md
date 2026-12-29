@@ -1525,3 +1525,26 @@ and further PPO from these agents has nothing left to give.
 No training; `experiments/round31.sh` looks for gains and sorts out noise. (1) The frozen score test on **e29-A** (20261 and fresh 930015). (2) **Averaged weights** (new `tools/average.py`): the agents share an ancestor, and
 averaging often cancels the noise of single runs. s31-A = d23-L (at 0.5), e29-A, e30; s31-B = e29-A, e29-B; s31-C = e29-A, e29-B, d30. Seed 5150, rivals, crowd. (3) The finalists d23-L (at 0.5), e29-A, e29-B, d26c, s31-A and s31-B
 together on one fresh seed (930016), to compare them without the choice having been made on it. Predicts that the averages work (no collapse), with a gain of at most 2%, and that all finalists lie within 40k of each other.
+
+### Rounds 30 and 31: results
+
+**The frozen score test on e29-A passes:** 1,357k [1,343k, 1,371k] on 20261, 1,302k [1,241k, 1,351k] on fresh 930015.
+
+The finalists on one fresh seed (930016), not used to pick any of them, next to the selection seed:
+
+| Agent | Net/h, seed 930016 | Net/h, seed 5150 | With 8 g18-B rivals | With 24 h27 hunters | Small arena, 1 h: deaths/h |
+|---|---|---|---|---|---|
+| d23-L at temperature 0.5 | 1,343k [1,330k, 1,356k] | 1,357k | 711k (temperature 1) | 974k (temperature 1) | 3.9 (temperature 1) |
+| d26c | 1,327k [1,307k, 1,345k] | 1,319k | 689k | 992k | **0.61** |
+| e29-A | 1,327k [1,289k, 1,356k] | 1,349k | 740k | 1,008k | |
+| **e29-B** | 1,351k [1,337k, 1,366k] | 1,345k | 697k | **1,057k** | 1.12 |
+| **s31-A** (average of d23-L at 0.5, e29-A, e30) | **1,360k [1,326k, 1,386k]** | 1,344k | **745k [732k, 758k]** | | |
+| s31-B (average of e29-A and e29-B) | 1,342k [1,310k, 1,366k] | 1,352k | 723k | | 2.00 |
+| s31-C (average of e29-A, e29-B, d30) | | 1,335k | | | 1.80 |
+| d30 (copy of e29-A and c30) | | 1,310k | 744k | 1,013k | 1.36 |
+
+- **Score in normal matches has levelled off.** All six finalists lie within 33k (2.5%) of each other on the fresh seed, inside each other's intervals. Since round 13 nothing has moved it out of 1.25M to 1.37M: not network size, rewards,
+  opponents, starts, copying, temperature, the entropy bonus or averaging. This fits the supply measurement of round 18 (about 1.45M points an hour appear within the agent's reach).
+- **Averaging works** without collapse: s31-A is as good as its best member in normal matches and level with the best among rivals.
+- **What still separates agents is how they cope with strong opponents:** 0.6 to 3.9 deaths an hour in the crowd, 690k to 745k among rivals, 920k to 1,057k against hunters.
+- d30 lost much of c30's crowd skill (1.36 against 0.42), as d24 did.
