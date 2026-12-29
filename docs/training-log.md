@@ -1441,3 +1441,22 @@ training opponents (new `distill.py --pool-fixed`), with 60% of learners in full
 `experiments/round27.sh`: d26 at temperature 0.5 (score and crowd). **d27**, d26 copied for 200M more steps from d23-L and c25 *at half temperature* (new `distill.py --teacher-temp`), so that the less random play is part of
 the weights. **h27**, a fresh hunter: h19 trained for 200M steps against d26, because the hunters used so far learned against an older agent. Then 24 h27 hunters against d23-L, d26 and d27. Predicts d27 at about 1.33M with 0.8 deaths an
 hour in the crowd, and h27 costing d26 more than h19 does (1,124k), but not below 1M.
+
+### Round 27: results
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h27 hunters | Small arena, 1 h: deaths/h | Kill ratio there |
+|---|---|---|---|---|---|
+| d23-L | 1,323k [1,299k, 1,345k] | 711k [702k, 721k] | 974k [945k, 1,004k] | 3.9 | 13 |
+| d26 | 1,322k [1,292k, 1,345k] | 681k [659k, 700k] | 1,030k [1,008k, 1,050k] | 1.19 | 43 |
+| **d26, temperature 0.5** | 1,319k [1,286k, 1,347k] | round 28 | round 28 | **0.61** | **89** |
+| d27 (copied from half-temperature teachers) | 1,318k [1,288k, 1,346k] | 687k [664k, 707k] | 943k [891k, 989k] | 1.20 | 41 |
+
+- **d26 at half temperature is the best all-round agent.** It dies half as often in the crowd as at temperature 1 (the same was seen with d25), with the same score. Copying half-temperature teachers (d27) did not carry that
+  over; dividing the weights of the action heads by 0.5 does it exactly, so `tools/cool.py` writes `models/d26c.pt` that way.
+- **The fresh hunter is stronger:** 24 of them cost d26 22% of its score (h19: 15%), as predicted still above 1M. Deaths stay rare (0.19 an hour); the loss is mostly time spent avoiding them.
+
+### Round 28: plan (written before running)
+
+`experiments/round28.sh`: the frozen score test on d26c (20261 and fresh 930013), its 3-hour small-arena matches of the older kill/death test on selection seed 5150, and its matches with rivals and h27 hunters.
+Then **r28**, a full-size specialist under attack: d23-L + 200M steps of `G-score` with h27 three times among its seven fixed opponents, plus d26c, n24, h19 and `large`. If it holds more score against h27 without losing normal
+score, round 29 copies it together with c25. Predicts both frozen seeds near 1.32M, and r28 at 1.05M against h27 with its normal score 2 to 5% lower.
