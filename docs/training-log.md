@@ -1548,3 +1548,9 @@ The finalists on one fresh seed (930016), not used to pick any of them, next to 
 - **Averaging works** without collapse: s31-A is as good as its best member in normal matches and level with the best among rivals.
 - **What still separates agents is how they cope with strong opponents:** 0.6 to 3.9 deaths an hour in the crowd, 690k to 745k among rivals, 920k to 1,057k against hunters.
 - d30 lost much of c30's crowd skill (1.36 against 0.42), as d24 did.
+
+**Frozen score test on the last two finalists** (20261, then fresh 930017): e29-B 1,332k [1,297k, 1,363k] and 1,344k [1,320k, 1,366k]; s31-A 1,328k [1,284k, 1,359k] and 1,344k [1,324k, 1,363k]. All pass, with 0.02 to 0.04 deaths an hour.
+**e29-B is the agent to use** when one is needed for everything: level with the best in normal matches, the best against hunters, and about 1.1 deaths an hour in the crowd. The training instance is stopped.
+
+**The play bridge** (`bridge/`) now supports the aim-at-target actions that every agent since the network change uses, so the current agents can be played against on a self-hosted diepcustom server. The choice of target is tested
+against the simulator (`test_rawobs_aim_targets_match_c`). It has not yet been run inside diepcustom itself.
