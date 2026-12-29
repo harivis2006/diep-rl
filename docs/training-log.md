@@ -1460,3 +1460,25 @@ hour in the crowd, and h27 costing d26 more than h19 does (1,124k), but not belo
 `experiments/round28.sh`: the frozen score test on d26c (20261 and fresh 930013), its 3-hour small-arena matches of the older kill/death test on selection seed 5150, and its matches with rivals and h27 hunters.
 Then **r28**, a full-size specialist under attack: d23-L + 200M steps of `G-score` with h27 three times among its seven fixed opponents, plus d26c, n24, h19 and `large`. If it holds more score against h27 without losing normal
 score, round 29 copies it together with c25. Predicts both frozen seeds near 1.32M, and r28 at 1.05M against h27 with its normal score 2 to 5% lower.
+
+### Round 28: results
+
+**d26c passes the frozen score test:** 1,314k [1,271k, 1,351k] on seed 20261 (0.06 deaths/h) and 1,311k [1,270k, 1,341k] on fresh seed 930013 (0.04 deaths/h). A little below d23-L (1,347k, 1,353k), which stays the best for pure score.
+
+| Agent | Net points/h (seed 5150) | With 8 g18-B rivals | With 24 h27 hunters |
+|---|---|---|---|
+| d23-L | 1,323k [1,299k, 1,345k] | 711k [702k, 721k] | 974k [945k, 1,004k] |
+| d26c | 1,319k [1,286k, 1,347k] | 689k [673k, 705k] | 992k [951k, 1,027k] |
+| r28 (d23-L + 200M steps against h27) | **801k [717k, 887k]** | 713k [696k, 728k] | **467k [428k, 505k]** |
+
+- **d26c on the older kill/death test's small arena** (3 hours, selection seed 5150): 0.27 deaths an hour and 201 kills of frozen agents per death; the test asks for at most 0.5 and at least 20. Confirmation on 20261 and
+  fresh 930014 is running.
+- **Training against three copies of h27 failed badly.** r28 lost 40% of its normal score and did *worse* against h27. It fights far more (31 kills an hour against 3). Prediction wrong; dropped.
+- **A likely reason that also touches earlier rounds: the entropy bonus.** During r28 the randomness of its choices grew steadily (entropy 3.5 to 6.2) while the learning rate fell. Since a lower temperature helps every agent
+  tested, the bonus of 0.003 now seems to pull against score.
+
+### Round 29: plan (written before running)
+
+`experiments/round29.sh`, no entropy bonus, learning rate 5e-5, 200M steps each, ordinary opponents (one h27): **e29-A** from d23-L at temperature 0.5 on full-size matches (`G-score`); **e29-B** from d26c on the mix (`G-all`).
+Earlier the same training with the bonus lost score each time (n25, g23-L). Predicts that A holds or slightly beats d23-L at 0.5 (1,357k) and that B keeps its normal score. If both still lose score, the bonus was not the reason,
+and further PPO from these agents has nothing left to give.
